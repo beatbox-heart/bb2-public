@@ -66,12 +66,18 @@ typedef struct {
 
 /* The weights code of the diff device: diff_weights_accept(), diff_connect() */
 #include "diffweights_code.h"
-/* The multigrid code: mg_accept(), mg_connect(), mg_build(), mg_solve(), mg_destroy() */
+/* The multigrid code: mg_accept(), mg_connect(), mg_build(), mg_setup(), mg_solve(), mg_destroy() */
 #include "multigrid_code.h"
 
 /******************/
 RUN_HEAD(elliptic)
 {
+  /* The system is made at the first run, on all processes, after the modifiers */
+  /* of the weights (e.g. inner_bc), defined after this device, have registered */
+  if (!S->built && !mg_setup(dev+idev,S)) return 0;
+#if MPI
+  if (!s.runHere) return 1;		/* only the making of the system is collective */
+#endif
   if NOT(mg_solve(S)) return 0;
 }
 RUN_TAIL(elliptic)
@@ -94,6 +100,7 @@ DESTROY_HEAD(elliptic) {
 CREATE_HEAD(elliptic)
 {
   DEVICE_REQUIRES_SYNC;
+  DEVICE_ALWAYS_RUNS;			/* the system is made at the first run, collectively */
   if NOT(mg_accept(dev,w,S,0)) return 0;	/* isolated=0 by default */
   /* ACCEPTI(vp,-1,-1,vmax-1); */
   ACCEPTI(v0,INONE,0,(int)vmax-1);

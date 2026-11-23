@@ -128,13 +128,16 @@ typedef PROC(Proc);
 typedef char Name[32];
 
 /* Device structure */
-typedef struct {	
+typedef struct device {	
     Condition c; /* When the device is to be run */
     Space s;     /* Description of the 3D grid subset on which the device operates */
     Par par;     /* Store for persistent data within the device */
     Proc *p;     /* Pointer to the device's run function */
     Proc *d;     /* Pointer to the device's destroy function */
     Name n;      /* Device name */
+    int advance; /* Run once at creation, before time starts (see create() in init.c) */
+    int nmodifiers;		 /* Number of devices modifying this one, e.g. inner_bc its weights */
+    struct device **modifiers;	 /* .., the devices, in the order of their creation */
 #if MPI
     int sync;
     int alwaysRun;
@@ -300,6 +303,14 @@ if (!spaceIsBox(w)) {		  \
   MESSAGE("/* WARNING: %s requires that nowhere=1; this is enforced. Remove nowhere=... to suppress this warning. */\n",dev->n); \
   } \
   dev->s.nowhere=1; 
+
+/*! The generic advance= parameter (accepted in init.c for every device)
+ *  makes no sense, or is unsafe, for this device. */
+#define DEVICE_CANNOT_ADVANCE						\
+  if (dev->advance) {							\
+    EXPECTED_ERROR("%s cannot be run in advance.\n"			\
+		   "Please try again without advance=1.\n",dev->n);	\
+  }
 
 #define DEVICE_OPERATES_ON_A_SINGLE_POINT					\
   if ((!spaceIsBox(w))||(find_key("x1=",w))||(find_key("y1=",w))||(find_key("z1=",w))) {	\

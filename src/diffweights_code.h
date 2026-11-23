@@ -22,10 +22,13 @@
  * diffusion device diff, shared with other devices (e.g. elliptic). Include
  * after the STR typedef, which must include diffweights_str.h. Provides:
  *   diff_weights_accept(): accept the parameters of the weights,
- *   diff_connect(): compute the weights at the listed points of a space. */
+ *   diff_connect(): compute the weights at the listed points of a space,
+ *     then apply to them the modifiers of the device, if any (see inner_bc.h). */
 
 #ifndef DIFFWEIGHTS_CODE_H
 #define DIFFWEIGHTS_CODE_H
+
+#include "inner_bc.h"		/* modification of the weights at inner boundaries */
 
 /* (Re-)Compute the weights */
 static int diff_connect (STR *S,Space *s);
@@ -487,6 +490,11 @@ static int diff_connect (STR *S,Space *s)
 #if !MPI
   FREE(ipgrid);
 #endif
+
+  /* The modifiers of the weights, e.g. inner boundary conditions, registered by	*/
+  /* inner_bc devices defined after this device. NB this is called by the device	*/
+  /* now running or being created, dev[idev]. Collective in MPI, as is this function. */
+  if (dev[idev].nmodifiers && !inner_bc_apply_all(dev+idev,s,nnb,hx)) return FAILURE;
   
   s->relisted=0;							DB("diff_connect done\n");
   return SUCCESS;

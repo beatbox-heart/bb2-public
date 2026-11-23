@@ -22,6 +22,14 @@
 /* with the correction by boundary slope. */
 /* Works in sequential and MPI modes; void points are neutral in the */
 /* slope estimate. Slope correction is implemented only in 2D. */
+/* Two ways of use:							*/
+/* - with w0..w1: modifies the weights kept in these layers by a diff	*/
+/*   device, when this device runs (e.g. at creation with advance=1);	*/
+/* - without w0..w1, with target=name1,name2,...: does nothing by itself,	*/
+/*   and has no space of its own, but registers itself as a modifier of	*/
+/*   the named devices (diff, diffsi, elliptic), defined before it; they	*/
+/*   apply it, by inner_bc_apply_all(), whenever they compute their	*/
+/*   weights, see inner_bc.h and diffweights_code.h.			*/
 
 #if MPI
 #include <mpi.h>
@@ -42,43 +50,39 @@
 #include "bikt.h"
 #include "qpp.h"
 
-/* Constants in stencils named as in popular formulas */
-static const real sixth      = 1./6.;
-static const real foursixths = 4./6.;
+#include "diffweights.h"		/* stencils and their constants, as in diff */
+#include "inner_bc.h"
 
 typedef struct {
-  int advance;				/* this instance runs first when created, before time starts */
   int v0;				/* indicator layers */
   real c0, c1;				/* indicator constants */
   PAR(real,Sigma);			/* Conductivity across the boundary (SI: m/s) */
   real hx;				/* Space step (SI: m) */
   int manypoint; 			/* == NINEPOINT, NINETEENPT in ezdiff < ezspiral, ezscroll */ 
-  int w0, w1;				/* Layers range to keep the stencil weights */
+  int nnb;				/* Num of neighbours in the stencil: 3, 5 or 9 */
+  int w0, w1;				/* Layers range to keep the stencil weights; -1 if a modifier */
+  char target[MAXSTRLEN];		/* Names of the devices modified, if a modifier */
+  int ntargets;				/* .., their number */
+  int hx_warned;			/* Whether the warning about different hx has been given */
   int check_positivity;			/* Report points with positive central weight */
   int enforce_positivity;		/* Remove their negative links to make them non-positive */
 } STR;
 
-enum i1_nbrs {i10, i1p, i1m, i1nnb};
-enum i2_nbrs {i200, i2p0, i2m0, i20p, i20m, i2nnb};
-enum m2_nbrs {m200, m2p0, m2m0, m20p, m20m,
-	      m2pp, m2pm, m2mp, m2mm, m2nnb};
-enum i3_nbrs {i3000, i3p00, i3m00, i30p0, i30m0, i300p, i300m, i3nnb};
-enum m3_nbrs {m3000, m3p00, m3m00, m30p0, m30m0, m300p, m300m,
-	      m3pp0, m3pm0, m3mp0, m3mm0, m3p0p, m3p0m,
-	      m3m0p, m3m0m, m30pp, m30pm, m30mp, m30mm, m3nnb};
+/* A point whose weights are to be modified */
+typedef struct {
+  INT x, y, z;				/* its coordinates */
+  real *X;				/* its nnb weights, in the order of the enums of diffweights.h */
+} ibc_point;
 
-/* Neighbours' displacements, in the order of the enums above */
-static const int off_i1[i1nnb][3]={{0,0,0},{+1,0,0},{-1,0,0}};
-static const int off_i2[i2nnb][3]={{0,0,0},{+1,0,0},{-1,0,0},{0,+1,0},{0,-1,0}};
-static const int off_m2[m2nnb][3]={{0,0,0},{+1,0,0},{-1,0,0},{0,+1,0},{0,-1,0},
-				   {+1,+1,0},{+1,-1,0},{-1,+1,0},{-1,-1,0}};
+/* Value of a byte field at a point, for prepare_halo_field() */
+typedef unsigned char (*halo_fn)(INT x, INT y, INT z, const void *ctx);
 
 /* Report a point with positive central weight, with its stencil laid out as on the grid */
-static void report_bad(INT x, INT y, INT z, int w0, int manypoint)
+static void report_bad(const ibc_point *P, int manypoint, const char *who)
 {
-#define W(qq) ((double)New[ind(x,y,z,w0+qq)])
-  URGENT_MESSAGE("\n/* #%d t=%ld inner_bc: bad point (%ld,%ld,%ld) W=\n",
-		 mpi_rank,(long)t,(long)x,(long)y,(long)z);
+#define W(qq) ((double)(P->X[qq]))
+  URGENT_MESSAGE("\n/* #%d t=%ld inner_bc%s: bad point (%ld,%ld,%ld) W=\n",
+		 mpi_rank,(long)t,who,(long)P->x,(long)P->y,(long)P->z);
   switch (dim) {
   case 1:
     URGENT_MESSAGE("%g\t%g\t%g\n",W(i1m),W(i10),W(i1p));
@@ -113,6 +117,27 @@ static unsigned char point_class(INT x, INT y, INT z, int v0, real c0, real c1)
   if (!istissue(x,y,z)) return 0;
   return indicator_class(New[ind(x,y,z,v0)],c0,c1);
 }
+
+#if MPI
+/* The indicator class of a point, as a halo_fn */
+static unsigned char indicator_fn(INT x, INT y, INT z, const void *ctx)
+{
+  const STR *S=(const STR *)ctx;
+  return point_class(x,y,z,S->v0,S->c0,S->c1);
+}
+#endif
+
+/* Number of the point in local memory, halo included */
+#define pind(x,y,z) (ind(x,y,z,0)/vmax)
+
+#if MPI
+/* The flag of a bad point, from the array of such flags in local memory, as a halo_fn */
+static unsigned char bad_fn(INT x, INT y, INT z, const void *ctx)
+{
+  const unsigned char *bad=(const unsigned char *)ctx;
+  return bad[pind(x,y,z)];
+}
+#endif
 
 #if MPI
 /* kslope reaches two cells beyond a local subdomain, including diagonals. */
@@ -152,9 +177,14 @@ static int indicator_owner(INT x, INT y, INT z)
   return ProcessRank[sind(ix,iy,iz)];
 }
 
-static void prepare_indicator_halo(int v0, real c0, real c1,
-                                   unsigned char **indicator,
-                                   size_t *ystride)
+/* A byte field over the local subdomain with two cells of halo around it,	*/
+/* in 1D and 2D: the values fn(x,y,z,ctx) of the owners of the points.	*/
+/* Collective over ALL_ACTIVE_PROCS. Used for the indicator classes, and	*/
+/* for the flags of bad points, which may be in the device's own arrays	*/
+/* rather than in the grid layers, so haloSwap() would not do.		*/
+static void prepare_halo_field(halo_fn fn, const void *ctx,
+                               unsigned char **indicator,
+                               size_t *ystride)
 {
   int nranks, total_send=0, total_recv=0;
   int *send_counts, *recv_counts, *send_displs, *recv_displs;
@@ -170,21 +200,21 @@ static void prepare_indicator_halo(int v0, real c0, real c1,
   INT xmin=(INT)local_xmin, ymin=(INT)local_ymin, z=(INT)local_zmin;
 
   if (nx>SIZE_MAX-4 || ny>SIZE_MAX-4)
-    ABORT("inner_bc indicator halo dimensions overflow\n");
+    ABORT("inner_bc halo dimensions overflow\n");
   field_x=nx+4;
   field_y=ny+4;
   if (field_x && field_y>SIZE_MAX/field_x)
-    ABORT("inner_bc indicator halo size overflows\n");
+    ABORT("inner_bc halo size overflows\n");
   field_size=field_x*field_y;
   field=calloc(field_size,sizeof(*field));
-  if (!field) ABORT("Could not allocate inner_bc indicator halo\n");
+  if (!field) ABORT("Could not allocate inner_bc halo field\n");
   *ystride=field_y;
   *indicator=field;
 
   for (INT x=xmin;x<(INT)local_xmax;x++) {
     for (INT y=ymin;y<(INT)local_ymax;y++) {
       field[indicator_index(x,y,xmin,ymin,field_y)] =
-        point_class(x,y,z,v0,c0,c1);
+        fn(x,y,z,ctx);
     }
   }
 
@@ -211,7 +241,7 @@ static void prepare_indicator_halo(int v0, real c0, real c1,
       int owner=indicator_owner(x,y,z);
       if (owner==mpi_rank) { /* absolute boundary point in own halo */
         field[indicator_index(x,y,xmin,ymin,field_y)] =
-          point_class(x,y,z,v0,c0,c1);
+          fn(x,y,z,ctx);
       } else if (owner>=0) {
         if (send_counts[owner]==INT_MAX)
           ABORT("Too many inner_bc halo requests for one rank\n");
@@ -273,7 +303,7 @@ static void prepare_indicator_halo(int v0, real c0, real c1,
     if (indicator_owner(x,y,z)!=mpi_rank)
       ABORT("Invalid remote coordinate in inner_bc halo request: (%ld,%ld)\n",
             (long)x,(long)y);
-    values_send[i]=point_class(x,y,z,v0,c0,c1);
+    values_send[i]=fn(x,y,z,ctx);
   }
   MPIDO(MPI_Alltoallv(values_send,recv_counts,recv_displs,MPI_UNSIGNED_CHAR,
                       values_recv,send_counts,send_displs,MPI_UNSIGNED_CHAR,
@@ -404,146 +434,126 @@ static real kslope (INT x1, INT y1, INT z1, INT x2, INT y2, INT z2,
 }
 
 /****************/
-RUN_HEAD(inner_bc)
+/* Points and their weights */
+#define FOR_ALL_POINTS for (ip=0;ip<np;ip++) if ((x=pts[ip].x),(y=pts[ip].y),(z=pts[ip].z),(X=pts[ip].X),1)
+
+/****************/
+/* Modify the weights X of the points pts[np], wherever their links cross	*/
+/* the inner boundary. Collective over ALL_ACTIVE_PROCS in MPI, so must be	*/
+/* called by all processes, with np=0 if they have no points. If claimed is	*/
+/* not NULL, it has nnb flags for each point, of the links modified by the	*/
+/* earlier modifiers of the device client; the links modified here are	*/
+/* flagged by mark, the number of this modifier in client's list, from 1.	*/
+/* Returns 1 on success, 0 on failure.						*/
+static int ibc_adjust(STR *S, ibc_point *pts, size_t np,
+		      unsigned char *claimed, int mark, const Device *client)
 {
   DEVICE_CONST(int,v0);
   DEVICE_CONST(real,c0);
   DEVICE_CONST(real,c1);
-  DEVICE_CONST(int,w0);
-  DEVICE_CONST(int,w1);
   DEVICE_CONST(real,hx);
   DEVICE_PAR(real,Sigma);
   DEVICE_CONST(int,manypoint);
-  DEVICE_CONST(int,check_positivity);
-  DEVICE_CONST(int,enforce_positivity);
-
-#if MPI
-  unsigned char *indicator=NULL;
-  size_t indicator_ystride=0;
-  prepare_indicator_halo(v0,c0,c1,&indicator,&indicator_ystride);
-#else
-  unsigned char *indicator=NULL;
-  size_t indicator_ystride=0;
-#endif
-
-  /* The halo exchange is collective; only ranks with device work update weights. */
-#if MPI
-  if (s.runHere) {
-#else
-  { /* s.runHere is not set in sequential mode */
-#endif
+  DEVICE_CONST(int,nnb);
+  size_t ip;
+  INT x, y, z;
+  real *X;
   int nn=0;
-  /* Currently only 1D and 2D implemented so dz=0 always */
-#define adjust(dx,dy,dz,qq,wgt)				    \
-  if (isTissue(*x+dx,*y+dy,*z+dz)) {                        \
-    /* not New: its halo corners may be stale next to empty subdomains */ \
-    unsigned char cls0=kslope_sample(*x,*y,*z,v0,c0,c1,     \
-      indicator,indicator_ystride,local_xmin,local_ymin);   \
-    unsigned char cls1=kslope_sample(*x+dx,*y+dy,*z+dz,v0,c0,c1, \
-      indicator,indicator_ystride,local_xmin,local_ymin);   \
-    if ((cls0==1 && cls1==2) || (cls0==2 && cls1==1)) {     \
-      real *pwgt=New+ind(*x,*y,*z,w0+qq);		    \
-      real k=kslope(*x,*y,*z,*x+dx,*y+dy,*z+dz, v0, c0, c1, manypoint, \
-                   indicator,indicator_ystride,local_xmin,local_ymin); \
-      real awgt=wgt*k;					    \
-      New[ind(*x,*y,*z,w0+oo)]+=(*pwgt-awgt);		    \
-      *pwgt=awgt;				    	    \
-      nn++;						    \
-    }							    \
-  }
+  long nconflict=0;			/* number of links claimed by an earlier modifier */
+  long conflict[6];			/* .., the ends of the first of them */
+  int other=0;				/* .., the number of that modifier, from 1 */
 
-#define w(qq) (real)(New[ind(*x,*y,*z,w0+qq)])
+  unsigned char *indicator=NULL;
+  size_t indicator_ystride=0;
+#if MPI
+  prepare_halo_field(indicator_fn,S,&indicator,&indicator_ystride);
+#endif
+
+  /* Currently only 1D and 2D implemented so dz=0 always */
+  /* NB the indicator from kslope_sample, not New: its halo corners may be */
+  /* stale next to empty subdomains */
+#define adjust(dx,dy,dz,qq,wgt)						\
+  if (isTissue(x+dx,y+dy,z+dz)) {					\
+    unsigned char cls0=kslope_sample(x,y,z,v0,c0,c1,			\
+      indicator,indicator_ystride,local_xmin,local_ymin);		\
+    unsigned char cls1=kslope_sample(x+dx,y+dy,z+dz,v0,c0,c1,		\
+      indicator,indicator_ystride,local_xmin,local_ymin);		\
+    if ((cls0==1 && cls1==2) || (cls0==2 && cls1==1)) {			\
+      real k=kslope(x,y,z,x+dx,y+dy,z+dz, v0, c0, c1, manypoint,		\
+                   indicator,indicator_ystride,local_xmin,local_ymin);	\
+      real awgt=wgt*k;							\
+      if (claimed) claim(qq,dx,dy,dz);					\
+      X[0]+=(X[qq]-awgt);	/* the central weight keeps zero row sum */ \
+      X[qq]=awgt;							\
+      nn++;								\
+    }									\
+  }
+  /* A link modified by two modifiers of the same device: the result would depend	*/
+  /* on their order. The first such link is reported after all points, as in MPI	*/
+  /* it may be in some subdomains only, and the error must be on all processes.	*/
+#define claim(qq,dx,dy,dz) {						\
+    unsigned char *c=claimed+ip*(size_t)nnb+(qq);			\
+    if (*c && !nconflict++) {						\
+      long l[6]={(long)x,(long)y,(long)z,(long)(x+dx),(long)(y+dy),(long)(z+dz)}; \
+      memcpy(conflict,l,sizeof(l));					\
+      other=*c;								\
+    }									\
+    *c=(unsigned char)mark;						\
+  }
+#define w(qq) (X[qq])
 
   switch(dim) {
   case 1: {
-      real wgt=Sigma/hx;
-#define oo i10
-#define po i1p /* won't use p to avoid clash with already defined one */
-#define mo i1m
-#define COMMANDS \
-      nn=0; \
-      adjust(+1,0,0,po,wgt); \
-      adjust(-1,0,0,mo,wgt); \
-      if(nn) Debug("%s.%d: (%ld,%ld,%ld): %d\n",__FILE__,__LINE__,(long)(*x),(long)(*y),(long)(*z),nn);
-      DO_FOR_ALL_POINTS;
-#undef COMMANDS
-#undef oo
-#undef po
-#undef mo
+    real wgt=Sigma/hx;
+    FOR_ALL_POINTS {
+      nn=0;
+      adjust(+1,0,0,i1p,wgt);
+      adjust(-1,0,0,i1m,wgt);
+      if (nn) Debug("%s.%d: (%ld,%ld,%ld): %d\n",__FILE__,__LINE__,(long)x,(long)y,(long)z,nn);
+    }
   } break; /* case 1 */
   case 2: {
     if (manypoint==0) {
       real wgt=Sigma/hx;
-#define oo i200
-#define po i2p0
-#define mo i2m0
-#define op i20p
-#define om i20m
-#define COMMANDS \
-      nn=0; \
-      adjust(+1,0,0,po,wgt); \
-      adjust(-1,0,0,mo,wgt); \
-      adjust(0,+1,0,op,wgt); \
-      adjust(0,-1,0,om,wgt); \
-      if (nn) Debug("%s.%d: (%ld,%ld,%ld): %d\n",__FILE__,__LINE__,(long)(*x),(long)(*y),(long)(*z),nn); \
-      if (debug && nn>1) fprintf(debug,				\
-	      "\t%.6f\t%.6f\t%.6f\n"				\
-	      "\t%.6f\t%.6f\t%.6f\n"				\
-	      "\t%.6f\t%.6f\t%.6f\n",				\
-              0.0,     w(op),0.0,				\
-              w(mo),   w(oo), w(po),  				\
-              0.0,     w(om), 0.0				\
-      );
-      DO_FOR_ALL_POINTS;
-#undef COMMANDS
-#undef oo
-#undef po
-#undef mo
-#undef op
-#undef om
+      FOR_ALL_POINTS {
+	nn=0;
+	adjust(+1,0,0,i2p0,wgt);
+	adjust(-1,0,0,i2m0,wgt);
+	adjust(0,+1,0,i20p,wgt);
+	adjust(0,-1,0,i20m,wgt);
+	if (nn) Debug("%s.%d: (%ld,%ld,%ld): %d\n",__FILE__,__LINE__,(long)x,(long)y,(long)z,nn);
+	if (debug && nn>1) fprintf(debug,
+	      "\t%.6f\t%.6f\t%.6f\n"
+	      "\t%.6f\t%.6f\t%.6f\n"
+	      "\t%.6f\t%.6f\t%.6f\n",
+              0.0,       w(i20p), 0.0,
+              w(i2m0),   w(i200), w(i2p0),
+              0.0,       w(i20m), 0.0
+	);
+      }
     } else {
       real swgt=foursixths*Sigma/hx;
       real dwgt=sixth*Sigma/hx;
-#define oo m200
-#define po m2p0
-#define mo m2m0
-#define op m20p
-#define om m20m
-#define pp m2pp
-#define pm m2pm
-#define mp m2mp
-#define mm m2mm
-#define COMMANDS \
-      nn=0; \
-      adjust(+1,0,0,po,swgt); \
-      adjust(-1,0,0,mo,swgt); \
-      adjust(0,+1,0,op,swgt); \
-      adjust(0,-1,0,om,swgt); \
-      adjust(+1,+1,0,pp,dwgt); \
-      adjust(+1,-1,0,pm,dwgt); \
-      adjust(-1,+1,0,mp,dwgt); \
-      adjust(-1,-1,0,mm,dwgt); \
-      if(nn) Debug("%s.%d: (%ld,%ld,%ld): %d\n",__FILE__,__LINE__,(long)(*x),(long)(*y),(long)(*z),nn); \
-      if (debug && nn>1) fprintf(debug,				\
-	      "\t%.6f\t%.6f\t%.6f\n"				\
-	      "\t%.6f\t%.6f\t%.6f\n"				\
-	      "\t%.6f\t%.6f\t%.6f\n",				\
-	      w(mp), w(op), w(pp),				\
-	      w(mo), w(oo), w(po),				\
-	      w(mm), w(om), w(pm)				\
-      );
-      DO_FOR_ALL_POINTS;
-#undef COMMANDS
-#undef oo
-#undef po
-#undef mo
-#undef op
-#undef om
-#undef pp
-#undef pm
-#undef mp
-#undef mm
-#undef adjust
+      FOR_ALL_POINTS {
+	nn=0;
+	adjust(+1,0,0,m2p0,swgt);
+	adjust(-1,0,0,m2m0,swgt);
+	adjust(0,+1,0,m20p,swgt);
+	adjust(0,-1,0,m20m,swgt);
+	adjust(+1,+1,0,m2pp,dwgt);
+	adjust(+1,-1,0,m2pm,dwgt);
+	adjust(-1,+1,0,m2mp,dwgt);
+	adjust(-1,-1,0,m2mm,dwgt);
+	if (nn) Debug("%s.%d: (%ld,%ld,%ld): %d\n",__FILE__,__LINE__,(long)x,(long)y,(long)z,nn);
+	if (debug && nn>1) fprintf(debug,
+	      "\t%.6f\t%.6f\t%.6f\n"
+	      "\t%.6f\t%.6f\t%.6f\n"
+	      "\t%.6f\t%.6f\t%.6f\n",
+	      w(m2mp), w(m20p), w(m2pp),
+	      w(m2m0), w(m200), w(m2p0),
+	      w(m2mm), w(m20m), w(m2pm)
+	);
+      }
     }
   } break; /* case 2 */
   case 3: {
@@ -554,8 +564,49 @@ RUN_HEAD(inner_bc)
     EXPECTED_ERROR("unexpected dimension %d",dim);
     break;
   } /* switch dim */
-  }
+#undef adjust
+#undef claim
+#undef w
 
+#if MPI
+  free(indicator);
+#endif
+
+  /* Any conflict, on any process, is an error on all processes */
+  if (claimed) {
+    long nall=nconflict;
+#if MPI
+    MPIDO(MPI_Allreduce(&nconflict,&nall,1,MPI_LONG,MPI_SUM,ALL_ACTIVE_PROCS),
+	  "Couldn't sum up inner_bc conflicts.");
+#endif
+    if (nconflict)
+      URGENT_MESSAGE("\n/* #%d: the link (%ld,%ld,%ld)-(%ld,%ld,%ld) of device '%s' is at the inner\n"
+		     "   boundaries of both inner_bc '%s' and inner_bc '%s' */\n",mpi_rank,
+		     conflict[0],conflict[1],conflict[2],conflict[3],conflict[4],conflict[5],
+		     client->n,client->modifiers[other-1]->n,client->modifiers[mark-1]->n);
+    if (nall)
+      EXPECTED_ERROR("%ld weight(s) of device '%s' are of links at the inner boundaries of more\n"
+		     "than one of its inner_bc modifiers, so the result would depend on their order\n",
+		     nall,client->n);
+  }
+  return 1;
+} /* ibc_adjust */
+
+/****************/
+/* Positivity of the central weights of the points pts[np], after all the	*/
+/* modifications: check if check_positivity, enforce if enforce_positivity.	*/
+/* manypoint tells the stencil: 9 points in 2D if 1, 5 if 0. With w0>=0, the	*/
+/* weights are in layers w0.. of the grid, and the positivity flags of all	*/
+/* tissue points are taken from there; otherwise only from pts. Collective	*/
+/* over ALL_ACTIVE_PROCS in MPI, as ibc_adjust(). who is inserted after	*/
+/* "inner_bc" in the diagnostic messages: empty with w0>=0, otherwise naming	*/
+/* the device whose weights are modified. Returns 1 on success, 0 on failure.	*/
+static int ibc_positivity(ibc_point *pts, size_t np, int w0, int manypoint,
+			  int check_positivity, int enforce_positivity, const char *who)
+{
+  size_t ip;
+  INT x, y, z;
+  real *X;
   /* Positivity of the central weights.						*/
   /* An anisotropic stencil has negative (cross-derivative) links, normally	*/
   /* outweighed by the positive links to the orthogonal neighbours. Replacing	*/
@@ -567,57 +618,63 @@ RUN_HEAD(inner_bc)
   /* the bad rows become diagonally dominant, and the operator stays symmetric	*/
   /* if it was. Removing a negative link from a symmetric operator can only	*/
   /* decrease its eigenvalues, so this never makes stability worse.		*/
+  /* With the weights in layers, all tissue points with weights there are	*/
+  /* checked as both ends of the links; otherwise only the points pts, and a	*/
+  /* neighbour not among them is taken as not bad.				*/
   if (check_positivity || enforce_positivity) {
-    int nnb=0;				/* stencil size */
-    const int (*off)[3]=NULL;		/* neighbours' displacements */
+    int off[a3nnb][3];			/* neighbours' displacements */
+    int nnb=diff_stencil_offsets(0,manypoint,dim,off); /* stencil size */
     unsigned char *bad=NULL;		/* flags of bad points in local memory, halo included */
     long nbad=0, nlinks=0;		/* counters of bad points and zeroed weights */
     INT xx, yy, zz;
-    switch (dim) {
-    case 1: nnb=i1nnb; off=off_i1; break;
-    case 2: if (manypoint) {nnb=m2nnb; off=off_m2;} else {nnb=i2nnb; off=off_i2;} break;
-    default: EXPECTED_ERROR("unexpected dimension %d",dim);
-    }
-#if MPI
-    haloSwap();				/* central weights of neighbours, as adjusted by their ranks */
-#endif
-#define pind(x,y,z) (ind(x,y,z,0)/vmax)	/* number of the point in local memory */
     /* First pass: flag the bad points before any enforcement, */
     /* so that both ends of a link see the same flags */
     CALLOC(bad,xlen*ylen*zlen,sizeof(unsigned char));
-    for (xx=(INT)local_xmin-ONE;xx<(INT)local_xmax+ONE;xx++)
-      for (yy=(INT)local_ymin-TWO;yy<(INT)local_ymax+TWO;yy++)
-	for (zz=(INT)local_zmin-TRI;zz<(INT)local_zmax+TRI;zz++)
-	  bad[pind(xx,yy,zz)]=(isTissue(xx,yy,zz) && New[ind(xx,yy,zz,w0)]>0);
-    /* Second pass: report and enforce at the device's points */
+    if (w0>=0) {
 #if MPI
-    if (s.runHere) {
+      /* own points; the halo comes from their owners */
+      for (xx=(INT)local_xmin;xx<(INT)local_xmax;xx++)
+	for (yy=(INT)local_ymin;yy<(INT)local_ymax;yy++)
+	  for (zz=(INT)local_zmin;zz<(INT)local_zmax;zz++)
 #else
-    {
+      for (xx=(INT)local_xmin-ONE;xx<(INT)local_xmax+ONE;xx++)
+	for (yy=(INT)local_ymin-TWO;yy<(INT)local_ymax+TWO;yy++)
+	  for (zz=(INT)local_zmin-TRI;zz<(INT)local_zmax+TRI;zz++)
 #endif
-#define COMMANDS							\
-      if (bad[pind(*x,*y,*z)]) {					\
-	nbad++;								\
-	if (check_positivity) report_bad(*x,*y,*z,w0,manypoint);	\
-      }									\
-      if (enforce_positivity) {						\
-	int nb;								\
-	for (nb=1;nb<nnb;nb++) {					\
-	  real *pw=New+ind(*x,*y,*z,w0+nb);				\
-	  if (*pw<0 && (bad[pind(*x,*y,*z)] ||				\
-			bad[pind(*x+off[nb][0],*y+off[nb][1],*z+off[nb][2])])) { \
-	    New[ind(*x,*y,*z,w0)]+=*pw;	/* keep zero row sum */		\
-	    *pw=0;							\
-	    nlinks++;							\
-	  }								\
-	}								\
-      }
-      DO_FOR_ALL_POINTS;
-#undef COMMANDS
+	    bad[pind(xx,yy,zz)]=(isTissue(xx,yy,zz) && New[ind(xx,yy,zz,w0)]>0);
+    } else {
+      FOR_ALL_POINTS bad[pind(x,y,z)]=(X[0]>0);
     }
-#undef pind
+#if MPI
+    unsigned char *badfield=NULL;	/* the same with the halo from the owners */
+    size_t bad_ystride=0;
+    prepare_halo_field(bad_fn,bad,&badfield,&bad_ystride);
+#define BAD(x,y,z) (badfield[indicator_index((x),(y),(INT)local_xmin,(INT)local_ymin,bad_ystride)])
+#else
+#define BAD(x,y,z) (bad[pind(x,y,z)])
+#endif
+    /* Second pass: report and enforce at the points */
+    FOR_ALL_POINTS {
+      if (BAD(x,y,z)) {
+	nbad++;
+	if (check_positivity) report_bad(pts+ip,manypoint,who);
+      }
+      if (enforce_positivity) {
+	int nb;
+	for (nb=1;nb<nnb;nb++) {
+	  real *pw=X+nb;
+	  if (*pw<0 && (BAD(x,y,z) || BAD(x+off[nb][0],y+off[nb][1],z+off[nb][2]))) {
+	    X[0]+=*pw;			/* keep zero row sum */
+	    *pw=0;
+	    nlinks++;
+	  }
+	}
+      }
+    }
+#undef BAD
     FREE(bad);
 #if MPI
+    free(badfield);
     {
       long nloc[2]={nbad,nlinks}, nall[2];
       MPIDO(MPI_Allreduce(nloc,nall,2,MPI_LONG,MPI_SUM,ALL_ACTIVE_PROCS),
@@ -627,34 +684,87 @@ RUN_HEAD(inner_bc)
     }
 #endif
     if (nbad)
-      MESSAGE("\n/* t=%ld inner_bc: %ld points with positive central weight%s */\n",
-	      (long)t,nbad,enforce_positivity?" found":"; consider enforce_positivity=1");
+      MESSAGE("\n/* t=%ld inner_bc%s: %ld points with positive central weight%s */\n",
+	      (long)t,who,nbad,enforce_positivity?" found":"; consider enforce_positivity=1");
     if (nlinks)
-      MESSAGE("/* t=%ld inner_bc: %ld negative weights zeroed to enforce positivity */\n",
-	      (long)t,nlinks);
+      MESSAGE("/* t=%ld inner_bc%s: %ld negative weights zeroed to enforce positivity */\n",
+	      (long)t,who,nlinks);
   } /* if check_positivity || enforce_positivity */
+  return 1;
+} /* ibc_positivity */
 
+/****************/
+/* With the weights in layers w0..w1: modify them at the points of this device */
+RUN_HEAD(inner_bc)
+{
+  DEVICE_CONST(int,w0);
+  ibc_point *pts=NULL;
+  size_t np=0;
+  if (w0<0) return 1;	/* a modifier of other devices; nothing to do by itself */
+  /* The modification is collective; only processes with device points have pts. */
 #if MPI
-  free(indicator);
+  if (s.runHere) {
+#else
+  { /* s.runHere is not set in sequential mode */
 #endif
+    size_t npmax=s.listpoints?s.np:(size_t)(s.x1-s.x0+1)*(size_t)(s.y1-s.y0+1)*(size_t)(s.z1-s.z0+1);
+    if (npmax) CALLOC(pts,npmax,sizeof(ibc_point));
+#define COMMANDS				\
+    pts[np].x=*x;				\
+    pts[np].y=*y;				\
+    pts[np].z=*z;				\
+    pts[np].X=New+ind(*x,*y,*z,w0);		\
+    np++;
+    DO_FOR_ALL_POINTS;
+#undef COMMANDS
+    (void)u;
+  }
+  if (!ibc_adjust(S,pts,np,NULL,0,NULL)) return 0;
+  if (S->check_positivity || S->enforce_positivity)
+    if (!ibc_positivity(pts,np,w0,S->manypoint,S->check_positivity,S->enforce_positivity,"")) return 0;
+  FREE(pts);
 }
 RUN_TAIL(inner_bc)
 
 DESTROY_HEAD(inner_bc)
 DESTROY_TAIL(inner_bc)
 
+/* The run functions of the devices whose weights may be modified */
+PROC(run_diff);
+PROC(run_diffsi);
+PROC(run_elliptic);
+
+/* Register the device self as a modifier of the device named name: the latest	*/
+/* device with this name created before self, which must compute diff weights.	*/
+/* Returns 1 on success, 0 on failure.						*/
+static int register_target(Device *self, const char *name)
+{
+  int i, m;
+  Device *d=NULL;
+  for (i=idev-1;i>=0;i--) if (0==strcmp(dev[i].n,name)) {d=dev+i; break;}
+  if (!d)
+    EXPECTED_ERROR("no device named '%s' given as target=%s; it must be defined before this device\n",
+		   name,name);
+  if (d->p!=(Proc *)run_diff && d->p!=(Proc *)run_diffsi && d->p!=(Proc *)run_elliptic)
+    EXPECTED_ERROR("device '%s' given as target is not a diff, diffsi or elliptic device\n",name);
+  for (m=0;m<d->nmodifiers;m++)
+    if (d->modifiers[m]==self) EXPECTED_ERROR("device '%s' is given twice as target\n",name);
+  d->modifiers=realloc(d->modifiers,(d->nmodifiers+1)*sizeof(Device *));
+  if (!d->modifiers) ABORT("could not add a modifier to device '%s'\n",name);
+  d->modifiers[d->nmodifiers++]=self;
+  return 1;
+}
+
 CREATE_HEAD(inner_bc)
 {
-  DEVICE_REQUIRES_SYNC;
-  DEVICE_ALWAYS_RUNS;
-  ACCEPTI(advance,0,0,1);
+  /* advance= is a generic device parameter, see create() in init.c */
   ACCEPTI(v0,INONE,0,(int)vmax-1);
   ACCEPTR(c0,RNONE,RNONE,RNONE);
   ACCEPTR(c1,RNONE,RNONE,RNONE);
   ASSERT(c1!=c0);
   ACCEPTR(hx,RNONE,RSUCC(0),RNONE);
   ACCEPTRK(Sigma,RNONE,0,RNONE);  /* Sigma=0 is full disconnect; makes sense, too */
-  int nnb;
+  int nnb=0;
   ACCEPTI(manypoint,1,0,1); /* this choice is independent on diffusivity of the bulk? */
   switch (dim) {
   case 1:
@@ -667,20 +777,111 @@ CREATE_HEAD(inner_bc)
     nnb=(manypoint)?m3nnb:i3nnb;
     break;
   }
-  ACCEPTI(w0,INONE,0,vmax-1);
-  ACCEPTI(w1,INONE,w0,vmax-1);  
-  if (w1-w0+1!=nnb) {
-    MESSAGE("w0=%d w1=%d vmax=%d nnb=%d\n",w0,w1,vmax,nnb);
-    ASSERT(w1-w0+1==nnb);
+  S->nnb=nnb;
+  /* The weights in layers w0..w1, or else in the target devices */
+  ACCEPTI(w0,-1,-1,vmax-1);
+  if (w0>=0) {
+    ACCEPTI(w1,INONE,w0,vmax-1);  
+    if (w1-w0+1!=nnb) {
+      MESSAGE("w0=%d w1=%d vmax=%d nnb=%d\n",w0,w1,vmax,nnb);
+      ASSERT(w1-w0+1==nnb);
+    }
+    if (find_key("target=",w)) EXPECTED_ERROR("target is not allowed with w0..w1\n");
+    DEVICE_REQUIRES_SYNC;
+    DEVICE_ALWAYS_RUNS;
+  } else {
+    /* A modifier of the weights of the target devices: they apply it wherever they	*/
+    /* work, so it has no space of its own, and does nothing by itself.		*/
+    char *p, *q;
+    if (find_key("w1=",w)) EXPECTED_ERROR("w1 is given but w0 is not\n");
+    S->w1=-1;
+    if (dev->advance)
+      EXPECTED_ERROR("advance=1 needs the weights in layers w0..w1; without them, this device\n"
+		     "modifies the weights of its target devices whenever they compute them\n");
+    if (spaceParametersExist(w))
+      EXPECTED_ERROR("without w0..w1, this device applies wherever its target devices work,\n"
+		     "so it cannot have space parameters of its own\n");
+    if (!find_key("target=",w))
+      EXPECTED_ERROR("either w0..w1, or target=name of the device(s) to modify, is needed\n");
+    ACCEPTS(target,NULL);
+    /* The comma-separated list of target names */
+    S->ntargets=0;
+    for (p=S->target;*p;p=q) {
+      Name name;
+      size_t len;
+      q=strchr(p,',');
+      if (!q) q=p+strlen(p);
+      len=q-p;
+      if (*q) q++;
+      if (len==0) EXPECTED_ERROR("empty name in target=%s\n",S->target);
+      if (len>=sizeof(Name)) EXPECTED_ERROR("too long name in target=%s\n",S->target);
+      memcpy(name,p,len);
+      name[len]='\0';
+      if (!register_target(dev,name)) return 0;
+      S->ntargets++;
+    }
+    /* All targets must see the same Sigma, or the links between them would not be symmetric */
+    /* NB Sigma=~var follows the k-variable var by Sigmaptr, without Sigmaexe */
+    if (S->ntargets>1 && (S->Sigmaexe || S->Sigmaptr!=&(S->Sigma)))
+      EXPECTED_ERROR("with more than one target, Sigma must be constant\n");
   }
   ACCEPTI(check_positivity,1,0,1);	/* report points with positive central weight */
   ACCEPTI(enforce_positivity,0,0,1);	/* zero their negative links */
   if (dim==3 && (S->check_positivity || S->enforce_positivity))
     EXPECTED_ERROR("check_positivity and enforce_positivity are not implemented in 3D");
-  #if MPI
-  if (advance) run_inner_bc (dev->s,S,dev->sync,dev->alwaysRun);
-  #else
-  if (advance) run_inner_bc (dev->s,S);
-  #endif
 }
 CREATE_TAIL(inner_bc,1)
+
+/****************/
+/* The interface for the devices that compute the weights, see inner_bc.h */
+
+int inner_bc_apply_all(Device *client, Space *s, int nnb, real hx)
+{
+  ibc_point *pts=NULL;
+  unsigned char *claimed=NULL;
+  size_t ip, np=s->np;
+  int m, check=0, enforce=0;
+  char who[sizeof(Name)+32];
+
+  if (client->nmodifiers>UCHAR_MAX)
+    EXPECTED_ERROR("device '%s' has more than %d modifiers\n",client->n,UCHAR_MAX);
+  if (dim==3)
+    EXPECTED_ERROR("inner_bc is not implemented in 3D\n");
+  /* All points of the device, whatever the modifiers */
+  if (np) {
+    CALLOC(pts,np,sizeof(ibc_point));
+    CALLOC(claimed,np*(size_t)nnb,sizeof(unsigned char));
+  }
+  for (ip=0;ip<np;ip++) {
+    devicePoint *P=s->p+ip;
+    pts[ip].x=P->x;
+    pts[ip].y=P->y;
+    pts[ip].z=P->z;
+    pts[ip].X=(real *)(P->X);
+  }
+  /* The modifiers in the order of their creation */
+  for (m=0;m<client->nmodifiers;m++) {
+    Device *d=client->modifiers[m];
+    STR *S=(STR *)(d->par);
+    if (d->p!=(Proc *)run_inner_bc)
+      EXPECTED_ERROR("modifier '%s' of device '%s' is not an inner_bc device\n",d->n,client->n);
+    if (S->nnb!=nnb)
+      EXPECTED_ERROR("inner_bc '%s' is for a %d-point stencil, but device '%s' has %d points;\n"
+		     "set manypoint=%d in inner_bc '%s'\n",d->n,S->nnb,client->n,nnb,(nnb==m2nnb)?1:0,d->n);
+    if (!S->hx_warned && fabs(S->hx-hx)>1e-6*fabs(hx)) {
+      MESSAGE("\n/* WARNING: hx=%g of inner_bc '%s' differs from hx=%g of device '%s' */\n",
+	      S->hx,d->n,hx,client->n);
+      S->hx_warned=1;
+    }
+    if (!ibc_adjust(S,pts,np,claimed,m+1,client)) return 0;
+    check|=S->check_positivity;
+    enforce|=S->enforce_positivity;
+  }
+  /* The positivity once, after all modifications */
+  snprintf(who,sizeof(who)," for device '%s'",client->n);
+  if (check || enforce)
+    if (!ibc_positivity(pts,np,-1,(nnb==m2nnb),check,enforce,who)) return 0;
+  FREE(claimed);
+  FREE(pts);
+  return 1;
+}

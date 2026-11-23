@@ -1,5 +1,5 @@
 /**
- * Copyright (C) (2010-2025) Vadim Biktashev, Irina Biktasheva et al. 
+ * Copyright (C) (2010-2026) Vadim Biktashev, Irina Biktasheva et al. 
  * (see ../AUTHORS for the full list of contributors)
  *
  * This file is part of Beatbox.
@@ -38,7 +38,6 @@
 /* #include "mpi_io_choice.h" */
 
 typedef struct {
-  int advance;
   char *echo;
   int critical;
   char *cmd;
@@ -86,10 +85,10 @@ CREATE_HEAD(shell) {
   DEVICE_IS_SPACELESS
   DEVICE_MUST_BE_NOWHERE
   char l[2048];
-  int rc;
   CALLOC(S->cmd,MAXSTRLEN,sizeof(char));
   CALLOC(S->echo,MAXSTRLEN,sizeof(char));
-  ACCEPTI(advance,0,0,1);
+  /* advance= is now a generic device parameter, see create() in init.c; */
+  /* if critical, a failed advance run makes create() fail, as before.  */
   ACCEPTI(critical,0,0,1);
   ACCEPTS(echo,"beatbox> %s\n");
   if (strlen(S->echo)) REALLOC(S->echo,strlen(S->echo)+1);
@@ -103,19 +102,6 @@ CREATE_HEAD(shell) {
   }
 #if MPI
   /* To be on the safe side, we only run this device on one process. */
-  if (mpi_rank == 0) {
-    dev->s.runHere = 1;
-    if (advance) {
-      rc=doit(S->cmd,S->compiled,S->echo);
-      if (rc!=0 && S->critical) return 0;
-    }
-  } else {
-    dev->s.runHere = 0;
-  }
-#else
-  if (advance) {
-    rc=doit(S->cmd,S->compiled,S->echo);
-    if (rc!=0 && S->critical) return 0;
-  }
+  dev->s.runHere = (mpi_rank == 0);
 #endif
 } CREATE_TAIL(shell,0)

@@ -1,5 +1,5 @@
 /**
- * Copyright (C) (2010-2025) Vadim Biktashev, Irina Biktasheva et al. 
+ * Copyright (C) (2010-2026) Vadim Biktashev, Irina Biktasheva et al. 
  * (see ../AUTHORS for the full list of contributors)
  *
  * This file is part of Beatbox.
@@ -51,17 +51,40 @@ extern Device   dev[];
 extern char *device_name;
 extern long int inf;
 
+/* Parameters common to all devices: name=, when=, advance= and the space parameters. */
+/* advance=1 runs the device once, right after it has been created, irrespective    */
+/* of its when= condition; so it acts "before time starts", seeing the results of    */
+/* the devices created (and advanced) before it, but not of those created after it.  */
 static int create (Name name, Create c, Device *d, char *rest)
 {
   char when_name[MAXSTRLEN];
+  int rc;
   if (!accepts("name=",&(d->n[0]),name,rest)) return FAILURE;
   if (!acceptkr("when=",0,"always",&(d->c),when_name,rest)) return FAILURE;  
+  if (!accepti("advance=",&(d->advance),0,0,1,rest)) return FAILURE;
   if (!accept_space(&(d->s),rest)) return FAILURE;
 #if MPI
   d->sync      = 0;
   d->alwaysRun = 0;
 #endif
-  return(c(d,rest));
+  d->nmodifiers = 0;			/* modifiers register themselves after this device is created */
+  d->modifiers  = NULL;
+  if (!c(d,rest)) return FAILURE;	/* the device may refuse advance=1 via DEVICE_CANNOT_ADVANCE */
+  if (!d->advance) return SUCCESS;
+
+  /* Run the device now, as the main loop in beatbox.c would. In MPI, all non-idle */
+  /* processes get here for the same device, so collective operations still match. */
+  if (d->s.relist) if (*(d->s.relist)) list_space(&(d->s));
+#if MPI
+  rc=d->p(d->s, d->par, d->sync, d->alwaysRun);
+#else
+  rc=d->p(d->s, d->par);
+#endif
+  if (rc==0) {
+    MESSAGE("\nERROR: device %s returned 0 (termination request) when run in advance\n",d->n);
+    return FAILURE;
+  }
+  return SUCCESS;
 }
 
 #define ERR_CREATE EXPECTED_ERROR(\
@@ -223,6 +246,7 @@ void term (void)
 #else
     d.d(d.s,d.par);			/* terminate each device in turn */
 #endif
+    FREE(dev[idev].modifiers);		/* the list, not the modifiers themselves */
   }
   state_free ();			/* free the state array(s) */
   term_const ();			/* clear the symbol table and free variables */

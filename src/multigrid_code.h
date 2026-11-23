@@ -30,11 +30,15 @@
  *                          default of diff (1 if anisotropic or variable diffusivity);
  *   [accept v0 (layer of the RHS) and v1 (layer of the solution and initial guess),
  *    and set S->tau if the operator is I-tau*L rather than L, see multigrid_str.h]
- *   mg_connect(dev,w,S)  - the connection weights, the list of points, the communicator,
- *                          the singular problem detection;
- *   mg_build(dev,w,S)    - the multigrid parameters and the hierarchy of grids;
- * its run function calls mg_solve(S), and its destroy function calls mg_destroy(S)
- * and frees the fields of diffweights_str.h.
+ *   mg_connect(dev,w,S)  - the communicator, and what the other processes need to know;
+ *   mg_build(dev,w,S)    - the multigrid parameters and the level arrays;
+ * its run function, which must run on all processes (DEVICE_ALWAYS_RUNS), calls
+ * mg_setup(S) at its first run, on all processes, which makes the connection weights
+ * and the linear system with its hierarchy of grids, then mg_solve(S) on the processes
+ * where the device runs; its destroy function calls mg_destroy(S) and frees the fields
+ * of diffweights_str.h. The system is made at the first run rather than at creation,
+ * so that the modifiers of the weights (e.g. inner_bc), which are created after this
+ * device, are applied to the weights before the system is made.
  *
  * The functions return 0 on failure, so that the create function can return 0;
  * NB this file redefines DEBUG.
@@ -459,28 +463,14 @@ static int mg_accept(Device *dev,char *w,STR *S,int isodef)
 }
 /*=========================================*/
 
-/* The connections, the points and the communicator; NB v0, v1 accepted by now */
+/* The communicator, and what the other processes need to know; NB v0, v1 accepted by now. */
+/* The connections and the points are made at the first run, by mg_setup().               */
 static int mg_connect(Device *dev,char *w,STR *S)
 {
-  Space *s=&(dev->s);
   S->s=dev->s;
   S->sp=&(dev->s);
   
   /* S->started=0; */
-
-  /* The connection weights at the listed points, and the device's list of points */
-  if (SUCCESS != diff_connect(S,s)) ABORT("could not make the connection weights");
-  if (!list_points(S,*s)) return 0;
-  /* The operator I-tau*L instead of L. NB after list_points(), which leaves  */
-  /* out the points without connections: there the solution stays unchanged. */
-  if (S->tau) {
-    list_t i;
-    neighbour_t nb;
-    for (i=1;i<=S->numPoints;i++) {
-      for (nb=0;nb<maxnb;nb++) S->points[i].K[nb]*=-S->tau; /* NB numNeighbours not yet known */
-      S->points[i].K[ooo]+=1.0;
-    }
-  }
 
 #if MPI
   /* We need one process that is guaranteed to be engaged in this device */
@@ -499,49 +489,11 @@ static int mg_connect(Device *dev,char *w,STR *S)
   S->profileWriter = 1;
 #endif /* MPI */
 
-  /* No-flux conditions at all borders? Then the solution is up to a constant. */
-  /* NB in MPI this is collective over the active instances only; runHere is   */
-  /* not set in sequential mode, where the instance is always active.          */
-#if MPI
-  int active=dev->s.runHere;
-#else
-  int active=1;
-#endif
-  if (active) S->singular=S->tau?0:is_singular(S); /* I-tau*L is never singular */
-  if (S->pin && active) {
-    long found=0;
-    list_t i;
-    if (!S->singular)
-      EXPECTED_ERROR("pin=1 is only for the singular problem, with no-flux conditions at all borders;\n"
-		     "here the solution is unique, and is fixed by the Dirichlet boundary values.\n");
-    for (i=1;i<=S->numPoints;i++)
-      if ((long)S->points[i].x==S->xpin && (long)S->points[i].y==S->ypin && (long)S->points[i].z==S->zpin)
-	S->pinpoint=i;
-    found=(S->pinpoint!=0);
-#if MPI
-    MPIDO(MPI_Allreduce(MPI_IN_PLACE,&found,1,MPI_LONG,MPI_SUM,S->comm),"Couldn't find the pinning point.");
-#endif
-    if (!found)
-      EXPECTED_ERROR("the pinning point (%d,%d,%d) is not a point of the device space\n",
-		     S->xpin,S->ypin,S->zpin);
-  }
-  if (S->singular) {
-    if (S->pin)
-      MESSAGE("\n/* No Dirichlet boundary values: the problem is singular. The RHS will be made compatible\n"
-	      "   by subtracting its mean, and the solution shifted so that u(%d,%d,%d)=%g. */\n",
-	      S->xpin,S->ypin,S->zpin,S->upin);
-    else
-      MESSAGE("\n/* No Dirichlet boundary values: the problem is singular. The RHS will be made compatible\n"
-	      "   by subtracting its mean, and the solution normalized to zero mean. */\n");
-    if (!S->conservative)
-      MESSAGE("/* WARNING: with conservative=0 the operator is not symmetric, so subtracting the mean\n"
-	      "   of the RHS may not make it compatible, and the iterations may stall. */\n");
-  }
   return 1;
 }
 /*=========================================*/
 
-/* The multigrid parameters and the hierarchy of grids */
+/* The multigrid parameters and the level arrays */
 static int mg_build(Device *dev,char *w,STR *S)
 {
   S->direction=1;
@@ -654,10 +606,80 @@ static int mg_build(Device *dev,char *w,STR *S)
     }
 #endif
 
+  } /* if upper_level >= 0 */
+  return 1;
+}
+
+/*=========================================*/
+
+/* The connection weights, with the modifiers of the device if any, the list of	*/
+/* points, the singular problem detection, and the hierarchy of grids: at the	*/
+/* first run of the device, on all processes, as the weights are computed	*/
+/* collectively. dev is the device, which runs now, dev[idev].			*/
+static int mg_setup(Device *dev,STR *S)
+{
+  Space *s=S->sp;
+  /* The connection weights at the listed points, and the device's list of points */
+  if (SUCCESS != diff_connect(S,s)) ABORT("could not make the connection weights");
+  if (!list_points(S,*s)) return 0;
+  /* The operator I-tau*L instead of L. NB after list_points(), which leaves  */
+  /* out the points without connections: there the solution stays unchanged. */
+  if (S->tau) {
+    list_t i;
+    neighbour_t nb;
+    for (i=1;i<=S->numPoints;i++) {
+      for (nb=0;nb<maxnb;nb++) S->points[i].K[nb]*=-S->tau; /* NB numNeighbours not yet known */
+      S->points[i].K[ooo]+=1.0;
+    }
+  }
+
+  /* No-flux conditions at all borders? Then the solution is up to a constant. */
+  /* NB in MPI this is collective over the active instances only; runHere is   */
+  /* not set in sequential mode, where the instance is always active.          */
+#if MPI
+  int active=dev->s.runHere;
+#else
+  int active=1;
+#endif
+  if (active) S->singular=S->tau?0:is_singular(S); /* I-tau*L is never singular */
+  if (S->pin && active) {
+    long found=0;
+    list_t i;
+    if (!S->singular)
+      EXPECTED_ERROR("pin=1 is only for the singular problem, with no-flux conditions at all borders;\n"
+		     "here the solution is unique, and is fixed by the Dirichlet boundary values.\n");
+    for (i=1;i<=S->numPoints;i++)
+      if ((long)S->points[i].x==S->xpin && (long)S->points[i].y==S->ypin && (long)S->points[i].z==S->zpin)
+	S->pinpoint=i;
+    found=(S->pinpoint!=0);
+#if MPI
+    MPIDO(MPI_Allreduce(MPI_IN_PLACE,&found,1,MPI_LONG,MPI_SUM,S->comm),"Couldn't find the pinning point.");
+#endif
+    if (!found)
+      EXPECTED_ERROR("the pinning point (%d,%d,%d) is not a point of the device space\n",
+		     S->xpin,S->ypin,S->zpin);
+  }
+  if (S->singular) {
+    if (S->pin)
+      MESSAGE("\n/* No Dirichlet boundary values: the problem is singular. The RHS will be made compatible\n"
+	      "   by subtracting its mean, and the solution shifted so that u(%d,%d,%d)=%g. */\n",
+	      S->xpin,S->ypin,S->zpin,S->upin);
+    else
+      MESSAGE("\n/* No Dirichlet boundary values: the problem is singular. The RHS will be made compatible\n"
+	      "   by subtracting its mean, and the solution normalized to zero mean. */\n");
+    if (!S->conservative)
+      MESSAGE("/* WARNING: with conservative=0 the operator is not symmetric, so subtracting the mean\n"
+	      "   of the RHS may not make it compatible, and the iterations may stall. */\n");
+  }
+
+  /* The hierarchy of grids. upper_level<0 means no multigrid, just GS iterations. */
+  if (S->upper_level>=0) {
 #if MPI
     /* An inactive instance has no multigrid to make: it is not collective over */
     /* all processes, only over the active ones (S->comm and halo exchanges).   */
-    if (!dev->s.runHere) goto inactive;
+    if (dev->s.runHere) {
+#else
+    {
 #endif
     /* Now make level 0 which recursively entails all others */
     make_level(0,S);
@@ -733,12 +755,12 @@ static int mg_build(Device *dev,char *w,STR *S)
 #undef Zero
       S->transferchoice=transfer_safe;
     } /* if Verbose debugging of 1-transferrals */
+
+    } /* if runHere */
   } /* if upper_level >= 0 */
-#if MPI
- inactive: ;
-#endif
+  S->built=1;
   return 1;
-}
+} /* mg_setup */
 
 /*=============================================*/
 

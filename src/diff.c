@@ -60,6 +60,7 @@ typedef struct {
   Condition reweight_when;		/* When to recompute the weights: variable address */
   char reweight[maxname];		/* When to recompute the weights: variable name */
   int unstable_warned;			/* Whether instability warning has been issued after a reweight */
+  int nmodified;			/* Number of the modifiers applied to the weights when last computed */
 } STR;
 
 #include "diffweights_code.h"		/* the weights code, shared with other devices */
@@ -88,10 +89,17 @@ RUN_HEAD(diff)
   ssize_t H0,H1,H2,H3,H4,H5,H6,H7,H8,H9,
     H10,H11,H12,H13,H14,H15,H16,H17,H18;/* neighbours' displacements (max no) */
 
-  /* Recompute weights if requested explicitly or the space has been relisted */
+  /* Recompute weights if requested explicitly or the space has been relisted,	*/
+  /* or modifiers of the weights (e.g. inner_bc) have registered since they were	*/
+  /* computed, which happens after the creation of this device, before its first run. */
   /* NB the original, not the copy s, to keep the reset 'relisted' and serve the 'where' code */
-  if (*reweight_when || s.relisted) {
+  if (*reweight_when || s.relisted || dev[idev].nmodifiers!=S->nmodified) {
+    if (S->w0>=0 && dev[idev].nmodifiers!=S->nmodified)
+      MESSAGE("\n/* WARNING: t=%ld device '%s': the weights in layers %d..%d are recomputed for its\n"
+	      "   modifiers; any other changes to them, e.g. by inner_bc with w0..w1, are lost */\n",
+	      t,dev[idev].n,S->w0,S->w1);
     if (SUCCESS != diff_connect(S,&(dev[idev].s))) EXPECTED_ERROR("could not (re)make the connection weights");
+    S->nmodified=dev[idev].nmodifiers;
     /* New weights may violate the stability limit; warn only once per device */
     if (ht>0 && !S->unstable_warned) {
       real htmax=diff_htmax(S,&s);

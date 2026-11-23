@@ -1,5 +1,5 @@
 /**
- * Copyright (C) (2010-2023) Vadim Biktashev, Irina Biktasheva et al. 
+ * Copyright (C) (2010-2026) Vadim Biktashev, Irina Biktasheva et al. 
  * (see ../AUTHORS for the full list of contributors)
  *
  * This file is part of Beatbox.
@@ -42,7 +42,6 @@
 #define BLANK " \n\t\r"
 
 typedef struct {
-  int advance;		/* this instance runs first when created, before time starts */
 #include "k_code.h"	/* typical k-program components */
   p_tb loctb;		/* local k_table */
   NFILE(debug);		/* if and where to print debug messages */
@@ -99,7 +98,7 @@ CREATE_HEAD(globalfunc)
   int iv, ip, nv, np;
   real *array, *pv;
 
-  ACCEPTI(advance,0,0,1);
+  /* advance= is now a generic device parameter, see create() in init.c */
 
 #if MPI
   /* Identifying the root process allows only one process to write debug output. */
@@ -123,11 +122,6 @@ CREATE_HEAD(globalfunc)
     EXPECTED_ERROR("no statements in \"%s\"",buf);
   k_off();
 
-  #if MPI
-  if (advance) run_globalfunc (dev->s,S,dev->sync,dev->alwaysRun);
-  #else
-  if (advance) run_globalfunc (dev->s,S);
-  #endif
 }
 CREATE_TAIL(globalfunc,1)
 

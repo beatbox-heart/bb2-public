@@ -67,7 +67,7 @@ typedef struct {
 
 /* The weights code of the diff device: diff_weights_accept(), diff_connect() */
 #include "diffweights_code.h"
-/* The multigrid code: mg_accept(), mg_connect(), mg_build(), mg_solve(), mg_destroy() */
+/* The multigrid code: mg_accept(), mg_connect(), mg_build(), mg_setup(), mg_solve(), mg_destroy() */
 #include "multigrid_code.h"
 
 /******************/
@@ -76,14 +76,23 @@ RUN_HEAD(diffsi)
   DEVICE_CONST(int,v0)			/* the RHS layer (user's v1) */
   DEVICE_CONST(int,v1)			/* the diffusive field (user's v0) */
   DEVICE_CONST(real,theta)
-  DEVICE_CONST(list_t,numPoints)
-  DEVICE_ARRAY(AnisoPoint,points)
+  list_t numPoints;			/* the system's points, made by mg_setup() */
+  AnisoPoint *points;
   real a=(1.0-theta)/theta;		/* explicit to implicit ratio */
   sindex_t off[maxnb];			/* neighbours' displacements in New */
   neighbour_t nb;
   list_t i;
   AnisoPoint *P;
   real *u, sum;
+
+  /* The system is made at the first run, on all processes, after the modifiers */
+  /* of the weights (e.g. inner_bc), defined after this device, have registered */
+  if (!S->built && !mg_setup(dev+idev,S)) return 0;
+#if MPI
+  if (!s.runHere) return 1;		/* only the making of the system is collective */
+#endif
+  numPoints=S->numPoints;		/* known only now */
+  points=S->points;
 
   for (nb=0;nb<maxnb;nb++) off[nb]=ndx[nb]*(sindex_t)DX+ndy[nb]*(sindex_t)DY+ndz[nb]*(sindex_t)DZ;
 
@@ -125,6 +134,7 @@ DESTROY_HEAD(diffsi) {
 CREATE_HEAD(diffsi)
 {
   DEVICE_REQUIRES_SYNC;
+  DEVICE_ALWAYS_RUNS;			/* the system is made at the first run, collectively */
   ACCEPTR(ht,RNONE,RSUCC(0.),RNONE);
   ACCEPTR(theta,1.0,RSUCC(0.),1.0);
   if NOT(mg_accept(dev,w,S,-1)) return 0;	/* isolated by default as in diff */

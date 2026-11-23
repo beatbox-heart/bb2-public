@@ -29,6 +29,8 @@
   FILE *debug;				/*	its file descriptor */
   int debugWriter;			/* Nonzero if this process is to write debug information */
 
+  int built;				/* Nonzero if the system has been made, by mg_setup() at the first run */
+
   list_t numPoints;		/* Number of tissue points in subdomain. */
   AnisoPoint *points;			/* List of tissue points. ENUMERATION STARTS WITH 1 !!! */
   /* These points use global coordinates */

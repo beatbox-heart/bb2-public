@@ -99,7 +99,7 @@ common_sources = \
 	ha.c ha_cur.h ha_par.h ha_un.h ha_var.h \
 	hh.c hh.h \
 	init.c init.h \
-	inner_bc.c \
+	inner_bc.c inner_bc.h \
 	ionic.h ioniclist.h \
 	kernik19.c kernik19_const.h kernik19_fddt.h kernik19_ftab.h kernik19_fun.h kernik19_ngate.h kernik19_other.h kernik19_par.h kernik19_tgate.h kernik19_tie.h \
 	k_.c k_.h \

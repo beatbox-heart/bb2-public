@@ -43,7 +43,6 @@
 #define BLANK " \n\t\r"
 
 typedef struct {
-  int advance;
   #include "k_code.h"
   real *u;		/*[vmax]*/
   real *geom;		/*[geom_vmax]*/
@@ -172,7 +171,7 @@ CREATE_HEAD(k_func)
   int iv, ip, nv, np;
   real *array, *pv;
 
-  ACCEPTI(advance,0,0,1);
+  /* advance= is now a generic device parameter, see create() in init.c */
   /* ACCEPTI(restricted,1,0,1); */
 
   CALLOC(S->u,vmax,sizeof(real));
@@ -278,11 +277,6 @@ CREATE_HEAD(k_func)
   }
   k_off();
 
-  #if MPI
-  if (advance) run_k_func (dev->s,S,dev->sync,dev->alwaysRun);
-  #else
-  if (advance) run_k_func (dev->s,S);
-  #endif
 
   
 }
