@@ -1,5 +1,5 @@
 /**
- * Copyright (C) (2010-2025) Vadim Biktashev, Irina Biktasheva et al. 
+ * Copyright (C) (2010-2026) Vadim Biktashev, Irina Biktasheva et al. 
  * (see ../AUTHORS for the full list of contributors)
  *
  * This file is part of Beatbox.
@@ -103,6 +103,8 @@ CREATE_HEAD(ezview)
   #define _(Type,Name,Init,reRead,reView,reLight,reMake,reDraw) accept##Type(Name,Init,none##Type,none##Type);
   #include "ezpar.h"
   #undef _
+  /* Window geometry: default position next to right and top edges of screen */
+  ACCEPT_X11_WINDOW(-1,0,640,640);
   #undef acceptreal
   #undef acceptint
   #undef noneint

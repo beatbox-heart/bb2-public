@@ -1,5 +1,5 @@
 /**
- * Copyright (C) (2010-2018) Vadim Biktashev, Irina Biktasheva et al. 
+ * Copyright (C) (2010-2026) Vadim Biktashev, Irina Biktasheva et al. 
  * (see ../AUTHORS for the full list of contributors)
  *
  * This file is part of Beatbox.
@@ -25,10 +25,7 @@
 
 #define WINDOW_TITLE "EZView"
 
-#define WM_CTRLS_POS 0      /* If WM_CTRL_POS is 0 then the window is placed
-			     * at (WINX, WINY). If WM_CTRL_POS is 1 then WINX
-			     * and WINY are ignored and the location is
-			     * determined by the window manager. */
+/* WM_CTRLS_POS is superseded by the run-time parameter wmplace, see x11win.h */
 #define WINSIZE      640   /* Window is square of this size in pixels, initially. */
 #define PLOT_SIZE    1.2    /* This controls the size of the simulation
 			     * volume in the view port: >1.0 for larger

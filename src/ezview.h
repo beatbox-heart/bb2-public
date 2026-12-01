@@ -1,5 +1,5 @@
 /**
- * Copyright (C) (2010-2021) Vadim Biktashev, Irina Biktasheva et al. 
+ * Copyright (C) (2010-2026) Vadim Biktashev, Irina Biktasheva et al. 
  * (see ../AUTHORS for the full list of contributors)
  *
  * This file is part of Beatbox.
@@ -30,6 +30,7 @@
 #define _EZVIEW_
 
 #include "extern.h"
+#include "x11win.h"
 
 #define GRAPHICS   1      /* If 1 then run with interactive
 			     graphics. Otherwise only write to
@@ -93,6 +94,7 @@ typedef unsigned char CubeEdge;       /* Number between 0 and 12. 0 means "no
 				       * marker. */
 
 typedef struct {
+  X11WIN_FIELDS; /* window geometry and placement mode, see x11win.h */
   #define _(Type,Name,Init,reRead,reView,reLight,reMake,reDraw) PAR(Type,Name)
   #include "ezpar.h" /* used-def parameters, changeable in dialogue */
   #undef _

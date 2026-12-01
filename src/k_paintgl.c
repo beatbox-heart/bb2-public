@@ -1,5 +1,5 @@
 /**
- * Copyright (C) (2010-2025) Vadim Biktashev, Irina Biktasheva et al. 
+ * Copyright (C) (2010-2026) Vadim Biktashev, Irina Biktasheva et al. 
  * (see ../AUTHORS for the full list of contributors)
  *
  * This file is part of Beatbox.
@@ -53,6 +53,7 @@
 #include <X11/keysymdef.h>
 #include <GL/gl.h>
 #include <GL/glx.h>
+#include "x11win.h"
 
 #define TRUE             1   
 #define MAXWINDOWTITLE 512
@@ -86,7 +87,7 @@ typedef struct {
   Window theWindow;
   GLXContext theGLXContext;
   XTextProperty theWindowName, theIconName;
-  int winx, winy, width, height;
+  X11WIN_FIELDS;		/* window coordinates, sizes and placement mode */
   XEvent event;
 } STR;
 
@@ -221,7 +222,6 @@ CREATE_HEAD(k_paintgl)
 		       GLX_BLUE_SIZE, 1,
 		       GLX_DEPTH_SIZE, 1,
 		       None } ;
-  static int horspace, vertspace;
 
   DEVICE_IS_SPACELESS;
   
@@ -259,10 +259,8 @@ CREATE_HEAD(k_paintgl)
     k_off();
   }
   
-  ACCEPTI(winx,-1,INONE,INONE); /* default: next to right edge of screen */
-  ACCEPTI(winy,+1,INONE,INONE); /* default: next to top edge of screen */
-  ACCEPTI(width,512,1,INONE);
-  ACCEPTI(height,512,1,INONE);
+  /* default position: next to right and top edges of screen */
+  ACCEPT_X11_WINDOW(-1,+1,512,512);
 
   ACCEPTS(title,"k_paintgl t=%.0f");
   ACCEPTS(titlecode,"t");
@@ -295,17 +293,8 @@ CREATE_HEAD(k_paintgl)
   		       ButtonPressMask | ButtonReleaseMask | ExposureMask |
   		       PointerMotionMask);
 
-  /* Move window to within the screen */
-  horspace=theDWidth-width;
-  if (horspace>0) {
-    while (winx<0) winx+=horspace;
-    while (winx>=horspace) winx-=horspace;
-  }
-  vertspace=theDHeight-height;
-  if (vertspace>0) {
-    while (winy<0) winy+=vertspace;	
-    while (winy>=vertspace) winy-=vertspace;
-  }
+  /* Move window to within the screen, unless WM is to place it */
+  x11win_place(S->theDisplay,theScreen,&winx,&winy,width,height,wmplace);
   if NOT(S->theWindow=XCreateWindow(S->theDisplay,
 				 RootWindow(S->theDisplay, theVisualInfo->screen),
 				 winx, winy, width, height, 0,
@@ -329,7 +318,7 @@ CREATE_HEAD(k_paintgl)
   theSizeHints.max_aspect.y = height;
 
   theSizeHints.flags = PSize|PAspect;
-  theSizeHints.flags |= USPosition;
+  x11win_hints(&theSizeHints,winx,winy,wmplace);
   XSetWMProperties(S->theDisplay, S->theWindow, &(S->theWindowName), &(S->theIconName),
 		   NULL, 0, &theSizeHints, NULL, NULL);
   if ((del_atom = XInternAtom(S->theDisplay, "WM_DELETE_WINDOW", TRUE)) != None) {

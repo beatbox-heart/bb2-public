@@ -2139,6 +2139,31 @@ a rectangular device may well operate with arbitrary geometries; this only means
 they will care only about the part of the geometry that falls within this
 device's box.</p>
 
+<p> Some devices (<code>ezpaint</code>, <code>ezview</code>, <code>k_paintgl</code>, <code>mpipaint</code>)
+open an X11 window on the screen. Such devices accept a common set of
+<a name="x11window"> <em>X11 window parameters</em></a>, with the same
+meaning in all of them; only the defaults may differ between devices:</p>
+<ul>
+<li> <code>width</code>, <code>height</code> - integers, the size of the window in pixels.</li>
+<li> <code>winx</code>, <code>winy</code> - integers, the requested position of the
+  top-left corner of the window, in pixels from the left and top edges of
+  the screen. These are taken modulo the free space on the screen, that is
+  the screen size minus the window size, so that the window is always
+  fully within the screen, and negative values count from the right and bottom
+  edges; e.g. <code>winx=-1</code> places the window next to the right edge of
+  the screen.</li>
+<li> <code>wmplace</code> - <code>0</code> (default) or <code>1</code>. If <code>0</code>, the window is put at
+  the position given by <code>winx</code> and <code>winy</code> (the window
+  manager is told that this position was specified by the user and normally
+  obeys it). If <code>1</code>, the position is left to the window manager, which
+  will place the window according to its own policy (e.g. so as not to
+  overlap other windows); <code>winx</code>, <code>winy</code> are then ignored, and a
+  message says so if they are given.</li>
+</ul>
+<p>The legacy <code>screen</code> device uses its own parameters
+(<code>WINX</code>, <code>WINY</code>, <code>XMAX</code>, <code>YMAX</code>) described in
+its section, and does not accept <code>wmplace</code>.</p>
+
 </dd>
 
 </dl>
@@ -7922,17 +7947,16 @@ by <code>filter</code> to produce the actuall shell command. </td>
 <td><code>-1</code></td>
 <td>-</td>
 <td>-</td>
-<td>horizontal position of the window from left edge of screen, pixels </td>
+<td>horizontal position of the window from left edge (or right, if negative) of screen, pixels; see <a href="#x11window">X11 window parameters</a></td>
 </tr>
 <tr>
 <td><code>int</code></td>
 <td><code>winy</code></td>
-<td><code>0</code></td>
+<td><code>1</code></td>
 <td>-</td>
 <td>-</td>
-<td>vertical position of the window from top edge of screen, pixels</td>
+<td>vertical position of the window from top edge (or bottom, if negative) of screen, pixels; see <a href="#x11window">X11 window parameters</a></td>
 </tr>
-
 <tr>
 <td><code>int</code></td>
 <td><code>width</code></td>
@@ -7941,7 +7965,6 @@ by <code>filter</code> to produce the actuall shell command. </td>
 <td>-</td>
 <td>window width, pixels</td>
 </tr>
-
 <tr>
 <td><code>int</code></td>
 <td><code>height</code></td>
@@ -7949,6 +7972,14 @@ by <code>filter</code> to produce the actuall shell command. </td>
 <td><code>1</code></td>
 <td>-</td>
 <td>window height, pixels</td>
+</tr>
+<tr>
+<td><code>int</code></td>
+<td><code>wmplace</code></td>
+<td><code>0</code></td>
+<td><code>0</code></td>
+<td><code>1</code></td>
+<td>if <code>1</code>, the window manager chooses the window position, and <code>winx</code>, <code>winy</code> are ignored; see <a href="#x11window">X11 window parameters</a></td>
 </tr>
 
 <tr>
@@ -8308,34 +8339,39 @@ More explanation
 <td><code>-1</code></td>
 <td>-</td>
 <td>-</td>
-<td>horizontal position of the window from left edge of screen, pixels </td>
+<td>horizontal position of the window from left edge (or right, if negative) of screen, pixels; see <a href="#x11window">X11 window parameters</a></td>
 </tr>
-
 <tr>
 <td><code>int</code></td>
 <td><code>winy</code></td>
 <td><code>0</code></td>
 <td>-</td>
 <td>-</td>
-<td>vertical position of the window from top edge of screen, pixels</td>
+<td>vertical position of the window from top edge (or bottom, if negative) of screen, pixels; see <a href="#x11window">X11 window parameters</a></td>
 </tr>
-
 <tr>
 <td><code>int</code></td>
 <td><code>width</code></td>
 <td><code>640</code></td>
-<td>-</td>
+<td><code>1</code></td>
 <td>-</td>
 <td>window width, pixels</td>
 </tr>
-
 <tr>
 <td><code>int</code></td>
 <td><code>height</code></td>
 <td><code>640</code></td>
-<td>-</td>
+<td><code>1</code></td>
 <td>-</td>
 <td>window height, pixels</td>
+</tr>
+<tr>
+<td><code>int</code></td>
+<td><code>wmplace</code></td>
+<td><code>0</code></td>
+<td><code>0</code></td>
+<td><code>1</code></td>
+<td>if <code>1</code>, the window manager chooses the window position, and <code>winx</code>, <code>winy</code> are ignored; see <a href="#x11window">X11 window parameters</a></td>
 </tr>
 
 <tr>
@@ -9415,7 +9451,7 @@ is explained briefly by a table below. Features different compared to
 <tr><td class="left"><code>(arrows)</code></td><td class="left"> * rotate the box by changing <code>theta</code> and <code>phi</code> angles; <code>SHIFT+</code>: big steps (same below)</td></tr>
 <tr><td class="left"><code>(PgUp/PgDn)</code></td><td class="left"> * tilt the image: change the <code>psi</code> angle </td></tr>
 <tr><td class="left"><code>(ALT+arrows,PgUp/PgDn)</code></td> <td class="left"> * rotate the image in an alternative way ("yaw","pitch","roll")</td></tr>
-<tr><td class="left"><code>(CTRL+arrows)</code></td> <td class="left"> * move the window about the screen</td></tr>
+<tr><td class="left"><code>(CTRL+arrows)</code></td> <td class="left"> * move the window about the screen (starting from where it actually is, also if it was placed by the window manager, <code>wmplace=1</code>)</td></tr>
 <tr><td class="left"><code>(CTRL+ALT+arrows,PgUp/PgDn)</code></td> <td class="left"> * move the marker (change its x,y,z coords)</td></tr>
 <tr><td class="left"><code>CTRL+'+', CTRL+'-'</code></td><td class="left"> * increase and decrease <code>distance</code> of the viewpoint from the box</td></tr>
 <tr><td class="left"><code>=</code></td><td class="left"> * change the parameters in a text dialogue </td></tr>
@@ -10607,36 +10643,39 @@ in its
     <td><code>-1</code></td>
     <td>-</td>
     <td>-</td>
-    <td>horizontal position of the window from left edge (or
-    right, if negative) of screen, pixels </td>
+    <td>horizontal position of the window from left edge (or right, if negative) of screen, pixels; see <a href="#x11window">X11 window parameters</a></td>
   </tr>
-
   <tr>
     <td><code>int</code></td>
     <td><code>winy</code></td>
     <td><code>1</code></td>
     <td>-</td>
     <td>-</td>
-    <td>vertical position of the window from top edge (or bottom,
-    if negative) of screen, pixels</td>
+    <td>vertical position of the window from top edge (or bottom, if negative) of screen, pixels; see <a href="#x11window">X11 window parameters</a></td>
   </tr>
-
   <tr>
     <td><code>int</code></td>
     <td><code>width</code></td>
-    <td>512</td>
+    <td><code>512</code></td>
     <td><code>1</code></td>
     <td>-</td>
-    <td> Horizontal size of the window, in pixels.</td>
+    <td>window width, pixels</td>
   </tr>
-
   <tr>
     <td><code>int</code></td>
     <td><code>height</code></td>
-    <td> 512 </td>
+    <td><code>512</code></td>
     <td><code>1</code></td>
     <td>-</td>
-    <td> Vertical size of the window, in pixels.</td>
+    <td>window height, pixels</td>
+  </tr>
+  <tr>
+    <td><code>int</code></td>
+    <td><code>wmplace</code></td>
+    <td><code>0</code></td>
+    <td><code>0</code></td>
+    <td><code>1</code></td>
+    <td>if <code>1</code>, the window manager chooses the window position, and <code>winx</code>, <code>winy</code> are ignored; see <a href="#x11window">X11 window parameters</a></td>
   </tr>
 
   <tr>
@@ -11907,17 +11946,16 @@ by <code>filter</code> to produce the actuall shell command. </td>
 <td><code>-1</code></td>
 <td>-</td>
 <td>-</td>
-<td>horizontal position of the window from left edge of screen, pixels </td>
+<td>horizontal position of the window from left edge (or right, if negative) of screen, pixels; see <a href="#x11window">X11 window parameters</a></td>
 </tr>
 <tr>
 <td><code>int</code></td>
 <td><code>winy</code></td>
-<td><code>0</code></td>
+<td><code>1</code></td>
 <td>-</td>
 <td>-</td>
-<td>vertical position of the window from top edge of screen, pixels</td>
+<td>vertical position of the window from top edge (or bottom, if negative) of screen, pixels; see <a href="#x11window">X11 window parameters</a></td>
 </tr>
-
 <tr>
 <td><code>int</code></td>
 <td><code>width</code></td>
@@ -11926,7 +11964,6 @@ by <code>filter</code> to produce the actuall shell command. </td>
 <td>-</td>
 <td>window width, pixels</td>
 </tr>
-
 <tr>
 <td><code>int</code></td>
 <td><code>height</code></td>
@@ -11934,6 +11971,14 @@ by <code>filter</code> to produce the actuall shell command. </td>
 <td><code>1</code></td>
 <td>-</td>
 <td>window height, pixels</td>
+</tr>
+<tr>
+<td><code>int</code></td>
+<td><code>wmplace</code></td>
+<td><code>0</code></td>
+<td><code>0</code></td>
+<td><code>1</code></td>
+<td>if <code>1</code>, the window manager chooses the window position, and <code>winx</code>, <code>winy</code> are ignored; see <a href="#x11window">X11 window parameters</a></td>
 </tr>
 
 <tr>

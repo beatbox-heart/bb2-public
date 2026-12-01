@@ -1,5 +1,5 @@
 /**
- * Copyright (C) (2010-2025) Vadim Biktashev, Irina Biktasheva et al. 
+ * Copyright (C) (2010-2026) Vadim Biktashev, Irina Biktasheva et al. 
  * (see ../AUTHORS for the full list of contributors)
  *
  * This file is part of Beatbox.
@@ -53,8 +53,9 @@
 #include <X11/keysymdef.h>
 #include <GL/gl.h>
 #include <GL/glx.h>
+#include "x11win.h"
 
-#define TRUE 1   
+#define TRUE 1
 #define MAXWINDOWTITLE 512
 #define Xmin (-1.0)
 #define Ymin (-1.0)
@@ -118,7 +119,7 @@ typedef struct {
   pp_fn titlecompiled;		/* k_code for the title number calculation */
 
   /* X and GL stuff */
-  int winx, winy, width, height; /* window coordinates and sizes */
+  X11WIN_FIELDS;		/* window coordinates, sizes and placement mode */
   int doublebuffer;		/* flag of whether to use GL double-buffering */
   Display *theDisplay;		
   Window theWindow;
@@ -394,7 +395,6 @@ CREATE_HEAD(ezpaint)
 		None, /* placeholder for possible GLX_DOUBLEBUFFER */
 		None} ;
   int doublebuffer_pos=9; /* position of the placeholder in the list[] above */
-  int horspace, vertspace;
   Space s=dev->s;
   char *p;
   regex_t re_compiled;
@@ -524,10 +524,8 @@ CREATE_HEAD(ezpaint)
     k_off();
   }
   
-  ACCEPTI(winx,-1,INONE,INONE); /* default: next to right edge of screen */
-  ACCEPTI(winy,+1,INONE,INONE); /* default: next to top edge of screen */
-  ACCEPTI(width,512,1,INONE);
-  ACCEPTI(height,512,1,INONE);
+  /* default position: next to right and top edges of screen */
+  ACCEPT_X11_WINDOW(-1,+1,512,512);
   
   ACCEPTI(doublebuffer,0,0,1);
   if (doublebuffer) list[doublebuffer_pos]=GLX_DOUBLEBUFFER;
@@ -563,17 +561,8 @@ CREATE_HEAD(ezpaint)
   		       ButtonPressMask | ButtonReleaseMask | ExposureMask |
   		       PointerMotionMask);
 
-  /* Move window to within the screen */
-  horspace=theDWidth-width;
-  if (horspace>0) {
-    while (winx<0) winx+=horspace;
-    while (winx>=horspace) winx-=horspace;
-  }
-  vertspace=theDHeight-height;
-  if (vertspace>0) {
-    while (winy<0) winy+=vertspace;	
-    while (winy>=vertspace) winy-=vertspace;
-  }
+  /* Move window to within the screen, unless WM is to place it */
+  x11win_place(S->theDisplay,theScreen,&winx,&winy,width,height,wmplace);
   if NOT(S->theWindow=XCreateWindow(S->theDisplay,
 				 RootWindow(S->theDisplay, theVisualInfo->screen),
 				 winx, winy, width, height, 0,
@@ -599,7 +588,7 @@ CREATE_HEAD(ezpaint)
   theSizeHints.max_aspect.y = height;
 
   theSizeHints.flags = PSize|PAspect;
-  theSizeHints.flags |= USPosition;
+  x11win_hints(&theSizeHints,winx,winy,wmplace);
   XSetWMProperties(S->theDisplay, S->theWindow, &(S->theWindowName), &(S->theIconName),	
 		   NULL, 0, &theSizeHints, NULL, NULL);		CGL("XSetWMProperties");
   if ((del_atom = XInternAtom(S->theDisplay, "WM_DELETE_WINDOW", TRUE)) != None) {

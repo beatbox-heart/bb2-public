@@ -182,6 +182,7 @@ common_sources = \
 	update.c \
 	vtkout2.c \
 	windraw.c windraw.h \
+	x11win.h \
 	zeeman.c \
 	zfk.c
 

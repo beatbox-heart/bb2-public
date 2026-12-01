@@ -1,5 +1,5 @@
 /**
- * Copyright (C) (2010-2025) Vadim Biktashev, Irina Biktasheva et al. 
+ * Copyright (C) (2010-2026) Vadim Biktashev, Irina Biktasheva et al. 
  * (see ../AUTHORS for the full list of contributors)
  *
  * This file is part of Beatbox.
@@ -863,8 +863,8 @@ static void  viewInit (STR *S)
 static void myReshape (STR *S, int w, int h)
 {
   DEVICE_CONST(real,distance);
-  DEVICE_VAR(INT,width);
-  DEVICE_VAR(INT,height);
+  DEVICE_VAR(int,width);
+  DEVICE_VAR(int,height);
 
   GLfloat half_width;
 
@@ -922,8 +922,8 @@ int Draw_ini (STR *S)
   DEVICE_CONST(real,bg_b);
   DEVICE_CONST(int,autostart);
   DEVICE_ARRAY(real,plot_length);
-  DEVICE_VAR(INT,winx);
-  DEVICE_VAR(INT,winy);
+  DEVICE_VAR(int,winx);
+  DEVICE_VAR(int,winy);
   DEVICE_VAR(ezmode_type,ezmode);
 
   /* DB: The lengths of the simulation volume in graphics coordinates are set.  I
@@ -1135,20 +1135,14 @@ void MoveWindow (STR *S, int dx, int dy)
 {
   DEVICE_CONST(Display *,theDisplay);
   DEVICE_CONST(Window,theWindow);
-  DEVICE_VAR(INT,winx);
-  DEVICE_VAR(INT,winy);
+  DEVICE_VAR(int,winx);
+  DEVICE_VAR(int,winy);
   DEVICE_CONST(int,horspace);
   DEVICE_CONST(int,vertspace);
   (*winx) += dx;
-  if (horspace) {
-    while ((*winx)<0) (*winx)+=horspace;
-    while ((*winx)>=horspace) (*winx)-=horspace;
-  }
+  x11win_wrap(winx,horspace);
   (*winy) += dy;
-  if (vertspace) {
-    while ((*winy)<0) (*winy)+=vertspace;	
-    while ((*winy)>=vertspace) (*winy)-=vertspace;
-  }
+  x11win_wrap(winy,vertspace);
   XMoveWindow(theDisplay,theWindow,(*winx),(*winy)); 
 } /* MoveWindow */
 /* ========================================================================= */
@@ -1476,10 +1470,11 @@ int InitX (STR *S)
   DEVICE_VAR(int,theDWidth);
   DEVICE_VAR(int,theDHeight);
   DEVICE_VAR(Window,theWindow);
-  DEVICE_VAR(INT,winx);
-  DEVICE_VAR(INT,winy);
-  DEVICE_VAR(INT,width);
-  DEVICE_VAR(INT,height);
+  DEVICE_VAR(int,winx);
+  DEVICE_VAR(int,winy);
+  DEVICE_VAR(int,width);
+  DEVICE_VAR(int,height);
+  DEVICE_CONST(int,wmplace);
   DEVICE_VAR(int,horspace);
   DEVICE_VAR(int,vertspace);
   
@@ -1547,15 +1542,8 @@ int InitX (STR *S)
 		       ButtonPressMask | ButtonReleaseMask | ExposureMask | 
 		       PointerMotionMask);
   
-  /* Move window to within the screen */
-  if (*horspace) {
-    while (*winx<0) (*winx)+=(*horspace);
-    while (*winx>=(*horspace)) (*winx)-=(*horspace);
-  }
-  if (*vertspace) {
-    while (*winy<0) (*winy)+=(*vertspace);	
-    while (*winy>=(*vertspace)) (*winy)-=(*vertspace);
-  }
+  /* Move window to within the screen, unless WM is to place it */
+  x11win_place((*theDisplay),theScreen,winx,winy,(*width),(*height),wmplace);
   if NOT((*theWindow) = XCreateWindow((*theDisplay),
 				      RootWindow((*theDisplay), theVisualInfo->screen),
 				      (*winx), (*winy), (*width), (*height), 0,
@@ -1579,12 +1567,10 @@ int InitX (STR *S)
 
   theSizeHints.flags = PSize|PAspect;
 
-  if(!(WM_CTRLS_POS)) theSizeHints.flags |= USPosition;
-  /* Setting USPosition here seems to make the WM honor the x and y
-   * specified by XCreateWindow above.  Not setting this should give control
-   * of position to the WM.  Note that the root window of an application is
-   * special in that the WM has special privileges over its properties so
-   * this may not work on all platforms.  */
+  x11win_hints(&theSizeHints,(*winx),(*winy),wmplace);
+  /* Setting USPosition makes the WM honor the x and y specified by
+   * XCreateWindow above.  Not setting it (wmplace=1) gives control of
+   * position to the WM.  */
 
   XSetWMProperties((*theDisplay), (*theWindow), theWindowName, theIconName,
 		   NULL, 0, &theSizeHints, NULL, NULL);
@@ -1596,6 +1582,10 @@ int InitX (STR *S)
 
   XMapWindow((*theDisplay), (*theWindow));
   XIfEvent((*theDisplay), &event, WaitForNotify, (char *)(*theWindow));
+
+  /* If the WM has chosen the position, find out what it is, 
+     so that MoveWindow() starts from there */
+  if (wmplace) x11win_where((*theDisplay),(*theWindow),winx,winy);
 
   glXMakeCurrent((*theDisplay), (*theWindow), (*theGLXContext));
   XSetInputFocus((*theDisplay), (*theWindow), RevertToParent, CurrentTime); 

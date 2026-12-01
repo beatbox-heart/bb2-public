@@ -1,5 +1,5 @@
 /**
- * Copyright (C) (2010-2025) Vadim Biktashev, Irina Biktasheva et al. 
+ * Copyright (C) (2010-2026) Vadim Biktashev, Irina Biktasheva et al. 
  * (see ../AUTHORS for the full list of contributors)
  *
  * This file is part of Beatbox.
@@ -19,10 +19,7 @@
  */
 
 /* _(Type,Name,Dflt,miN,maX) */
-_(INT,winx,-1,LNONE,LNONE);	    /* position (bottom,left) of the window */
-_(INT,winy,0,LNONE,LNONE);	    /*   on the display */
-_(INT,width,640,LNONE,LNONE);	    /* width of the window */
-_(INT,height,640,LNONE,LNONE);	    /* hight of the window */
+/* winx, winy, width, height, wmplace: see x11win.h, accepted by ACCEPT_X11_WINDOW in ezview.c */
 _(REAL,theta0,20,RNONE,RNONE)       /* starting */
 _(REAL,phi0,60,RNONE,RNONE)         /* position  */
 _(REAL,psi0,0,RNONE,RNONE)          /*   of the  */
