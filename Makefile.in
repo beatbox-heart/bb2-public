@@ -594,7 +594,21 @@ dist_scripts_seq = \
                 $(seqdir)/b02/fig5a.png \
                 $(seqdir)/b02/fig5b.png \
 		$(seqdir)/hh52/hh52m.bbs \
-		$(seqdir)/hh52/Makefile
+		$(seqdir)/hh52/Makefile \
+		$(seqdir)/elliptic_tests/ell_coef.bbs \
+		$(seqdir)/elliptic_tests/ell_coef.inc \
+		$(seqdir)/elliptic_tests/ell_coef.par \
+		$(seqdir)/elliptic_tests/ell_coefiso.bbs \
+		$(seqdir)/elliptic_tests/ell_coefng.bbs \
+		$(seqdir)/elliptic_tests/ell_neum.bbs \
+		$(seqdir)/elliptic_tests/ell_plane.bbs \
+		$(seqdir)/elliptic_tests/elltest.sh \
+		$(seqdir)/elliptic_tests/Makefile \
+		$(seqdir)/elliptic_tests/mkgeom.pl \
+		$(seqdir)/diffsi_tests/dsi_mode.bbs \
+		$(seqdir)/diffsi_tests/dsi_resid.bbs \
+		$(seqdir)/diffsi_tests/dsitest.sh \
+		$(seqdir)/diffsi_tests/Makefile
 
 dist_tests = \
 		$(testdir)/Makefile \
@@ -630,6 +644,18 @@ dist_tests = \
 		$(testdir)/diffwhereref.bbs \
 		$(testdir)/divzero.bbs \
 		$(testdir)/divzero.errmsg \
+		$(testdir)/dsi-4.approx \
+		$(testdir)/dsi.approx \
+		$(testdir)/dsi.bbs \
+		$(testdir)/ellneum-4.approx \
+		$(testdir)/ellneum.approx \
+		$(testdir)/ellneum.bbs \
+		$(testdir)/ellplane-4.approx \
+		$(testdir)/ellplane.approx \
+		$(testdir)/ellplane.bbs \
+		$(testdir)/ellvar-4.approx \
+		$(testdir)/ellvar.approx \
+		$(testdir)/ellvar.bbs \
 		$(testdir)/fhn.par \
 		$(testdir)/fhn0.approx \
 		$(testdir)/fhn0.bbs \
@@ -642,6 +668,9 @@ dist_tests = \
 		$(testdir)/fhn3side-16.sortedapprox \
 		$(testdir)/fhn3side.approx \
 		$(testdir)/fhn3side.bbs \
+		$(testdir)/fhn3sidebox-4.approx \
+		$(testdir)/fhn3sidebox.approx \
+		$(testdir)/fhn3sidebox.bbs \
 		$(testdir)/funcs.approx \
 		$(testdir)/funcs.bbg \
 		$(testdir)/funcs.bbs \

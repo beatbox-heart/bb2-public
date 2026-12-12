@@ -1,0 +1,73 @@
+// Test of the diffsi device for any diffusion operator: one step, then the residual
+// of the theta-scheme  u1 - theta*ht*L u1 - u0 - (1-theta)*ht*L u0,  with L u0, L u1
+// computed by the diff device with the same coefficients. Should be <= tolerance.
+// Works with the geometries of the elliptic tests (variable fibres, ellipse/ellipsoid).
+//
+// Usage: bb2s -nograph -- dsi_resid.bbs geom nx ny nz theta ht ul isol vcyc
+//   geom      .bbg file made by: ../elliptic_tests/mkgeom.pl nx ny nz box|ball th0 th1 al
+//   nx ny nz  intervals (nz=0 for 2D); tissue nodes within 1..n+1, device space 2..n
+//   theta ht  the scheme and the time step
+//   ul        multigrid depth (-1: plain GS)
+//   isol      the isolated parameter of both diffsi and diff
+//   vcyc      max number of V-cycles
+// Output (stdout, last line): Er = max|residual| over the device space, and Er/tol.
+def str geom [1];
+def int nx [2]; def int ny [3]; def int nz [4];
+def real theta [5];
+def real ht [6];
+def int ul [7];
+def int isol [8];
+def int vcyc [9];
+
+// Layers
+def str u 0;	// the solution: u0, then u1
+def str r 1;	// work layer of diffsi
+def str u0 2;	// copy of u0
+def str L0 3;	// L u0
+def str L1 4;	// L u1
+def str e 5;	// the residual
+
+state geometry=[geom] anisotropy=1 vmax=6;
+
+def real Lbox 10.0;
+def real hx Lbox/nx;
+def real Dpar 2.0;
+def real Dtrans 0.5;
+def real tol 1e-10;
+
+def int xi0 2; def int xi1 nx;
+def int yi0 2*gt(ny,0); def int yi1 ifgt0(ny,ny,0);
+def int zi0 2*gt(nz,0); def int zi1 ifgt0(nz,nz,0);
+
+// Initial conditions: smooth plus rough, everywhere incl. outside the device space
+k_func name=init pgm={
+  def real X (x-1)*hx;
+  def real Y (y-1)*hx;
+  def real Z (z-1)*hx;
+  u[u]=sin(0.7*X+0.4*Y+0.3*Z+0.3)+0.3*cos(2.1*x+1.7*y+1.3*z);
+  u[u0]=u[u];
+  u[r]=0;
+};
+
+// L u0, the step, L u1
+diff v0=[u0] v1=[L0] x0=xi0 x1=xi1 y0=yi0 y1=yi1 z0=zi0 z1=zi1
+  Dpar=Dpar Dtrans=Dtrans hx=hx isolated=isol;
+diffsi x0=xi0 x1=xi1 y0=yi0 y1=yi1 z0=zi0 z1=zi1 v0=[u] v1=[r]
+  Dpar=Dpar Dtrans=Dtrans hx=hx isolated=isol ht=ht theta=theta
+  tolerance=tol maxiter=ifgt0(ul+1,1,100000000)
+  upper_level=ul smoother=GS FMGlevel=0 vcycles=vcyc preiter=2 postiter=2
+  debug=[0].dbg;
+diff v0=[u] v1=[L1] x0=xi0 x1=xi1 y0=yi0 y1=yi1 z0=zi0 z1=zi1
+  Dpar=Dpar Dtrans=Dtrans hx=hx isolated=isol;
+
+// The residual
+k_func name=resid x0=xi0 x1=xi1 y0=yi0 y1=yi1 z0=zi0 z1=zi1 pgm={
+  u[e]=u[u]-theta*ht*u[L1]-u[u0]-(1-theta)*ht*u[L0];
+  u[e]=max(u[e],-u[e]);
+};
+def real Er;
+reduce x0=xi0 x1=xi1 y0=yi0 y1=yi1 z0=zi0 z1=zi1 v0=[e] v1=[e] operation="max" result=Er;
+def real Ert;
+k_func nowhere=1 debug=stdout pgm={Ert=Er/tol; Er=Er; Ert=Ert};
+stop when=always;
+end;

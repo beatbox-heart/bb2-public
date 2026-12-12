@@ -30,6 +30,8 @@ src/bb2d
 src/*.o
 src/gsl-1.16.extract/*.spec
 src/gsl-1.16.extract/gsl_version.h
+# Output of the elliptic_tests, diffsi_tests etc. (recreated by make, removed by make clean)
+data/scripts/sequential/*/work/
 
 # Exceptions: data files that are distributed (listed in Makefile.am)
 # but would otherwise be caught by the *.rec and Makefile rules above.
@@ -39,6 +41,8 @@ src/gsl-1.16.extract/gsl_version.h
 !data/scripts/parallel/FitzHughNagumo_model/fhn1_NegativeTension.rec
 !data/scripts/parallel/phasedbn_parallel/pd_crn1.rec
 !data/scripts/sequential/b02/Makefile
+!data/scripts/sequential/diffsi_tests/Makefile
+!data/scripts/sequential/elliptic_tests/Makefile
 !data/scripts/sequential/FentonKarma_model/Makefile
 !data/scripts/sequential/hh52/Makefile
 !data/scripts/sequential/RK4/Makefile

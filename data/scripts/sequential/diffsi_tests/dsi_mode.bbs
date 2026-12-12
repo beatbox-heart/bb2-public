@@ -1,0 +1,107 @@
+// Test of the diffsi device: decay of two Fourier modes in a cube (square, segment),
+// with the borders of the device space either connected to zero Dirichlet nodes
+// (isol=0) or no-flux (isol=1). For the isotropic 3/5/7-point stencil of diff,
+// these modes are exact eigenvectors of the discrete operator L, so the exact
+// solutions of both the theta-scheme and the semi-discrete problem are known.
+//
+// Usage: bb2s -nograph -- dsi_mode.bbs dim n theta ht nsteps m ul isol vcyc
+//   dim     1, 2 or 3
+//   n       intervals in each direction; nodes 1..n+1 are tissue, 2..n the device space
+//   theta   1: backward Euler, 0.5: Crank-Nicolson
+//   ht      time step; nsteps  number of steps
+//   m       wavenumber index of the second mode (amplitude 0.5) in every direction;
+//           the first mode has index 1, or 0 with isol=1 (a constant, which must stay)
+//   ul      multigrid depth (-1: plain GS)
+//   isol    0: Dirichlet u=0 at nodes 1 and n+1; 1: no-flux border
+//   vcyc    max number of V-cycles per step
+// Output (stdout, last line), max over the device space at the end:
+//   Ed = |u - u_d|, u_d: the exact solution of the theta-scheme (should be ~ tol)
+//   Es = |u - u_s|, u_s: the exact solution of the semi-discrete problem
+//        (the time discretization error: O(ht) for theta=1, O(ht^2) for theta=0.5)
+//   Mc = |mean(u) - mean(u_0)| (isol=1: mass conservation, should be ~ tol)
+// and the multigrid iterations in [0].dbg.
+def int dim [1];
+def int n [2];
+def real theta [3];
+def real ht [4];
+def int nsteps [5];
+def int m [6];
+def int ul [7];
+def int isol [8];
+def int vcyc [9];
+
+// Layers
+def str u 0;	// the solution
+def str r 1;	// work layer of diffsi (the RHS)
+def str ud 2;	// exact solution of the theta-scheme
+def str us 3;	// exact solution of the semi-discrete problem
+def str e 4;	// work layer for the norms
+
+def int ny ifgt0(dim-1,n,0);
+def int nz ifgt0(dim-2,n,0);
+state xmax=n+3 ymax=ifgt0(ny,ny+3,1) zmax=ifgt0(nz,nz+3,1) vmax=5;
+
+def real Lbox 10.0;
+def real hx Lbox/n;
+def real D 0.7;
+def real tol 1e-10;
+
+// Device space: the interior nodes; the outer tissue nodes 1, n+1 hold u=0
+def int xi0 2; def int xi1 n;
+def int yi0 2*gt(ny,0); def int yi1 ifgt0(ny,ny,0);
+def int zi0 2*gt(nz,0); def int zi1 ifgt0(nz,nz,0);
+
+// The modes, in the node index x: Dirichlet sin(k*pi*(x-1)/N), N=n;
+// no-flux cos(k*pi*(x-3/2)/N), N=n-1 (the border is half a step beyond the end nodes).
+// Discrete eigenvalue per direction: -4*D/hx^2*sin(k*pi/(2*N))^2; continuous: -D*(k*pi/(N*hx))^2.
+def int N n-isol;
+def int k1 1-isol;
+def real x0 1+0.5*isol;
+def real a1 k1*pi/N;
+def real am m*pi/N;
+def real l1 -4*D/hx**2*dim*sin(a1/2)**2;
+def real lm -4*D/hx**2*dim*sin(am/2)**2;
+// Amplification factors of the theta-scheme
+def real g1 (1+(1-theta)*ht*l1)/(1-theta*ht*l1);
+def real gm (1+(1-theta)*ht*lm)/(1-theta*ht*lm);
+def str phi1 (ifgt0(isol,cos(a1*(x-x0)),sin(a1*(x-x0)))*ifgt0(ny,ifgt0(isol,cos(a1*(y-x0)),sin(a1*(y-x0))),1)*ifgt0(nz,ifgt0(isol,cos(a1*(z-x0)),sin(a1*(z-x0))),1));
+def str phim (ifgt0(isol,cos(am*(x-x0)),sin(am*(x-x0)))*ifgt0(ny,ifgt0(isol,cos(am*(y-x0)),sin(am*(y-x0))),1)*ifgt0(nz,ifgt0(isol,cos(am*(z-x0)),sin(am*(z-x0))),1));
+
+// Control
+def real begin;
+def real end;
+k_func name=control when=always nowhere=1 pgm={
+  begin=eq(t,0);
+  end=eq(t,nsteps-1);
+};
+
+// Initial conditions everywhere, incl. the Dirichlet nodes, where they are 0
+k_func name=init when=begin pgm={
+  u[u]=[phi1]+0.5*[phim];
+  u[r]=0;
+};
+def real M0;
+reduce when=begin x0=xi0 x1=xi1 y0=yi0 y1=yi1 z0=zi0 z1=zi1 v0=[u] v1=[u] operation="sum" result=M0;
+
+// The step
+diffsi when=always x0=xi0 x1=xi1 y0=yi0 y1=yi1 z0=zi0 z1=zi1 v0=[u] v1=[r]
+  D=D hx=hx ht=ht theta=theta isolated=isol
+  tolerance=tol maxiter=ifgt0(ul+1,1,100000000)
+  upper_level=ul smoother=GS FMGlevel=0 vcycles=vcyc preiter=2 postiter=2
+  debug=[0].dbg;
+
+// The exact solutions after t+1 steps, and the errors, at the end
+k_func name=exact when=end pgm={
+  u[ud]=g1**(t+1)*[phi1]+0.5*gm**(t+1)*[phim];
+  u[us]=exp(l1*(t+1)*ht)*[phi1]+0.5*exp(lm*(t+1)*ht)*[phim];
+};
+def real Ed; def real Es; def real M1;
+k_func name=errd when=end x0=xi0 x1=xi1 y0=yi0 y1=yi1 z0=zi0 z1=zi1 pgm={u[e]=max(u[u]-u[ud],u[ud]-u[u])};
+reduce when=end x0=xi0 x1=xi1 y0=yi0 y1=yi1 z0=zi0 z1=zi1 v0=[e] v1=[e] operation="max" result=Ed;
+k_func name=errs when=end x0=xi0 x1=xi1 y0=yi0 y1=yi1 z0=zi0 z1=zi1 pgm={u[e]=max(u[u]-u[us],u[us]-u[u])};
+reduce when=end x0=xi0 x1=xi1 y0=yi0 y1=yi1 z0=zi0 z1=zi1 v0=[e] v1=[e] operation="max" result=Es;
+reduce when=end x0=xi0 x1=xi1 y0=yi0 y1=yi1 z0=zi0 z1=zi1 v0=[u] v1=[u] operation="sum" result=M1;
+def real Mc;
+k_func when=end nowhere=1 debug=stdout pgm={Mc=max(M1-M0,M0-M1)/((n-1)**dim); Ed=Ed; Es=Es; Mc=Mc};
+stop when=end;
+end;
