@@ -1941,6 +1941,22 @@ every timestep, Beatbox provides the predefined read-only variable
 default.
 </p>
 </dd>
+<dt style="font-weight:bold;"><code>(int) advance</code></dt>
+<dd>
+<p>
+If <code>advance=1</code>, then in addition to its regular execution as defined
+by <code>when</code>, the device instance is executed once right after its
+creation, i.e. at parse time, before the very first step
+(<code>t=0</code>). It thus sees the results of the devices created (and
+advanced) before it, but not of those created after it. This can be
+convenient e.g. for implementing initial conditions; together with
+<code>when=never</code>, the device is executed only once, at parse time. If the
+device, when run in advance, requests termination, this is an error. The
+default is <code>advance=0</code>. Some devices do not allow <code>advance=1</code>, which
+is mentioned in their descriptions. Not to be confused with the predefined
+k-variable <code>advance</code>, which is <code>1</code> before the main loop and <code>0</code> during it.
+</p>
+</dd>
 <dt style="font-weight:bold;">Space Parameters</dt>
 <dd>
 <p>
@@ -2142,7 +2158,8 @@ device's box.</p>
 <p> Some devices (<code>ezpaint</code>, <code>ezview</code>, <code>k_paintgl</code>, <code>mpipaint</code>)
 open an X11 window on the screen. Such devices accept a common set of
 <a name="x11window"> <em>X11 window parameters</em></a>, with the same
-meaning in all of them; only the defaults may differ between devices:</p>
+meaning in all of them; only the defaults may differ between devices, and are
+given in the description of each device:</p>
 <ul>
 <li> <code>width</code>, <code>height</code> - integers, the size of the window in pixels.</li>
 <li> <code>winx</code>, <code>winy</code> - integers, the requested position of the
@@ -6202,6 +6219,9 @@ below the table of parameters.
     If specified and different from "<code>never</code>", then the
     connection weights will be recalculated at every time step when the
     variable is nonzero. Can be used for time-dependent diffusivity. 
+    The weights are also recalculated before the first step if
+    any <code>inner_bc</code> devices are defined with this device as their target,
+    and then whenever recalculated, are modified by them again.
   </td>
 </tr>
 
@@ -6440,7 +6460,8 @@ Makes a (semi-)implicit step of diffusion, by the \(\theta\)-scheme
   u^{n+1} - \theta\,h_t\,L u^{n+1} = u^n + (1-\theta)\,h_t\,L u^n ,
   \qquad L u = \nabla\left(\hat{D}\nabla u\right),
 \]
-with \(\theta=1\) (backward Euler, the default) or \(\theta=1/2\) (Crank-Nicolson).
+which corresponds to backward Euler for \(\theta=1\) (the default), or
+Crank-Nicolson for \(\theta=1/2\).
 It does the job of <code>diff</code> with <code>ht</code>&gt;0 (the forward Euler step, \(\theta=0\)), but
 without its stability limit on the time step.
 </p>
@@ -6470,6 +6491,14 @@ Crank-Nicolson is second order, but damps the stiff modes only weakly when \(h_t
 large, so that they may persist as oscillations in time. The weights of \(L\) are computed
 once, at the start (there is no <code>reweight</code> as in <code>diff</code>), so the diffusivity may
 depend on space but not on time, and <code>ht</code> and <code>theta</code> are constant.
+</p>
+
+<p>
+The weights and the linear system, with its multigrid hierarchy, are made at the
+first run of the device, rather than at its creation, so that they include the
+modifications by any <code>inner_bc</code> devices defined after it with it as their
+<code>target</code>: inner boundary conditions. Any coefficients given by <code>=~</code> expressions
+are therefore evaluated with the values of the layers at that time.
 </p>
 
 <h3>Parameters</h3>
@@ -6873,6 +6902,11 @@ operator that <code>diff</code> applies with the same parameters. The primary in
 use is calculation of the extracellular (or intracellular) potential
 field for a given transmembrane field in the bidomain model.
 The same multigrid, by the same code, makes the implicit steps of diffusion in <code>diffsi</code>.
+The weights and the linear system, with its multigrid hierarchy, are made at the first
+run of the device, rather than at its creation, so that they include the modifications
+by any <code>inner_bc</code> devices defined after it with it as their <code>target</code>: inner
+boundary conditions. Any coefficients given by <code>=~</code> expressions are therefore
+evaluated with the values of the layers at that time.
 </p>
 
 <p>
@@ -7571,7 +7605,9 @@ description of the parameters that follows, and
 
 <h3>Parameters</h3>
 
-<p>This device is  <a href="#rectangular">rectangular</a> . Further parameters are: </p>
+<p>This device is  <a href="#rectangular">rectangular</a> . It opens an X11 window and accepts the standard <a href="#x11window">X11 window
+parameters</a>, with defaults
+<code>winx=-1 winy=1 width=512 height=512 wmplace=0</code>. Further parameters are: </p>
 
 <table border="1">
 <thead>
@@ -7941,46 +7977,6 @@ printing a floating-point value, e.g. "%.0f" which can be used to enumerate the
 by <code>filter</code> to produce the actuall shell command. </td>
 </tr>
 
-<tr>
-<td><code>int</code></td>
-<td><code>winx</code></td>
-<td><code>-1</code></td>
-<td>-</td>
-<td>-</td>
-<td>horizontal position of the window from left edge (or right, if negative) of screen, pixels; see <a href="#x11window">X11 window parameters</a></td>
-</tr>
-<tr>
-<td><code>int</code></td>
-<td><code>winy</code></td>
-<td><code>1</code></td>
-<td>-</td>
-<td>-</td>
-<td>vertical position of the window from top edge (or bottom, if negative) of screen, pixels; see <a href="#x11window">X11 window parameters</a></td>
-</tr>
-<tr>
-<td><code>int</code></td>
-<td><code>width</code></td>
-<td><code>512</code></td>
-<td><code>1</code></td>
-<td>-</td>
-<td>window width, pixels</td>
-</tr>
-<tr>
-<td><code>int</code></td>
-<td><code>height</code></td>
-<td><code>512</code></td>
-<td><code>1</code></td>
-<td>-</td>
-<td>window height, pixels</td>
-</tr>
-<tr>
-<td><code>int</code></td>
-<td><code>wmplace</code></td>
-<td><code>0</code></td>
-<td><code>0</code></td>
-<td><code>1</code></td>
-<td>if <code>1</code>, the window manager chooses the window position, and <code>winx</code>, <code>winy</code> are ignored; see <a href="#x11window">X11 window parameters</a></td>
-</tr>
 
 <tr>
 <td><code>int</code></td>
@@ -8318,7 +8314,9 @@ More explanation
 
 <h3>Parameters</h3>
 
-<p>This device is  <a href="#rectangular">rectangular</a> . Further parameters are: </p>
+<p>This device is  <a href="#rectangular">rectangular</a> . It opens an X11 window and accepts the standard <a href="#x11window">X11 window
+parameters</a>, with defaults
+<code>winx=-1 winy=0 width=640 height=640 wmplace=0</code>. Further parameters are: </p>
 
 <table border="1">
 <thead>
@@ -8333,46 +8331,6 @@ More explanation
 </thead>
 <tbody>
 
-<tr>
-<td><code>int</code></td>
-<td><code>winx</code></td>
-<td><code>-1</code></td>
-<td>-</td>
-<td>-</td>
-<td>horizontal position of the window from left edge (or right, if negative) of screen, pixels; see <a href="#x11window">X11 window parameters</a></td>
-</tr>
-<tr>
-<td><code>int</code></td>
-<td><code>winy</code></td>
-<td><code>0</code></td>
-<td>-</td>
-<td>-</td>
-<td>vertical position of the window from top edge (or bottom, if negative) of screen, pixels; see <a href="#x11window">X11 window parameters</a></td>
-</tr>
-<tr>
-<td><code>int</code></td>
-<td><code>width</code></td>
-<td><code>640</code></td>
-<td><code>1</code></td>
-<td>-</td>
-<td>window width, pixels</td>
-</tr>
-<tr>
-<td><code>int</code></td>
-<td><code>height</code></td>
-<td><code>640</code></td>
-<td><code>1</code></td>
-<td>-</td>
-<td>window height, pixels</td>
-</tr>
-<tr>
-<td><code>int</code></td>
-<td><code>wmplace</code></td>
-<td><code>0</code></td>
-<td><code>0</code></td>
-<td><code>1</code></td>
-<td>if <code>1</code>, the window manager chooses the window position, and <code>winx</code>, <code>winy</code> are ignored; see <a href="#x11window">X11 window parameters</a></td>
-</tr>
 
 <tr>
 <td><code>real</code></td>
@@ -9845,15 +9803,58 @@ beatbox/data/scripts/sequential/ZFK_model/zfkmon2.bbs
 <h3>Overview</h3>
 
 <p> Modifies the weights in the connectivity matrix used by a
-<code>diff</code> device, to represent inner boundary conditions as described
+<code>diff</code>, <code>diffsi</code> or <code>elliptic</code> device, to represent inner boundary conditions as described
 in <a
 href="https://doi.org/10.48550/arXiv.2605.01083">https://doi.org/10.48550/arXiv.2605.01083</a>.
-The corresponding <code>diff</code> device must allocate its stencil weights in
-a range of
-dedicated layers <code>w0..w1</code> of the computational grid; then
-<code>inner_bc</code> will correct these weights at the boundary between two
-domains as described by the level in the <code>v0</code> "indicator" layer. 
-<strong>Caveat: slope-dependent correction is currently implemented only in 2D.</strong>
+The weights are corrected at the boundary between two
+domains as described by the level in the <code>v0</code> "indicator" layer.
+There are two ways of using this device.
+<ul>
+<li> <strong>As a modifier of the target devices (recommended).</strong>
+  The device is defined with the parameter <code>target</code>, the list of the names of
+  the <code>diff</code>, <code>diffsi</code> or <code>elliptic</code> devices whose weights it modifies,
+  which must be defined before it, and without <code>w0</code>, <code>w1</code>. It does nothing by
+  itself, and has no space of its own: it modifies the weights of each target
+  wherever the target works, and whenever the target computes them: before its
+  first step, and for <code>diff</code>, at every recalculation due to <code>reweight</code> or
+  relisting. The weights may be kept anywhere, in layers or not, and for
+  <code>diffsi</code> and <code>elliptic</code>, all levels of the multigrid have them. Since the
+  targets compute the weights at their first step, the indicator layer need
+  only be ready by then.
+  <br>
+  A link between two target devices, e.g. two <code>diff</code> devices for the two
+  domains, gets the same weight at both ends, which connects them, even if they
+  are <code>isolated</code>; with more than one target, <code>Sigma</code> must therefore be constant
+  (not given by <code>=~</code>). One device may be the target
+  of several <code>inner_bc</code> devices, e.g. with different indicator layers or
+  different <code>Sigma</code>, for several inner boundaries; they are applied in the
+  order of their definition, and must not modify the same links. The positivity
+  of the central weights is checked, or enforced, once, after all of them, if
+  any of them asks for it. The stencil of each target must have the size given
+  by <code>manypoint</code> (9 points in 2D if <code>manypoint=1</code>, 5 if <code>manypoint=0</code>),
+  and its <code>hx</code> should be the same (a warning is given if it is not).
+  <br>
+  <strong>Caveat: all devices on both sides of the boundary must be targets.</strong>
+  The weights are modified only in the target devices. If a link across the
+  inner boundary connects a point of a target device with a point of another
+  <code>diff</code>, <code>diffsi</code> or <code>elliptic</code> device which is not a target of the same
+  <code>inner_bc</code> device, e.g. if one of the two devices of the two domains is
+  forgotten in the list <code>target</code>, or each of them is the target of a different
+  <code>inner_bc</code> device with different <code>Sigma</code>, then the two ends of the link get
+  different weights, and the connectivity matrix is not symmetric. This is not
+  checked. A link to a point that is not in any such device is not affected by
+  this: for <code>elliptic</code>, it is a Dirichlet boundary condition, and for <code>diff</code>
+  a connection to tissue beyond the device space, as with <code>isolated=0</code>.
+<li> <strong>Via layers.</strong> The device is defined with <code>w0..w1</code>, the same as in
+  a <code>diff</code> device, which keeps its stencil weights in these
+  dedicated layers of the computational grid. Then
+  <code>inner_bc</code> corrects these weights when it runs, typically once, with <code>advance=1</code>
+  and <code>when=never</code>, right after that <code>diff</code> device, in its own space. Note that the
+  corrections are lost if that <code>diff</code> device recomputes its weights, due to
+  <code>reweight</code>, relisting, or being a target of another <code>inner_bc</code> device.
+</ul>
+<strong>Caveat: the device is currently implemented only in 1D and 2D;</strong> in 3D,
+it reports an error.
 Works in both sequential and parallel (MPI) modes. Grid points that are
 void in the geometry do not contribute to the estimate of the boundary
 slope, whatever their value in the <code>v0</code> layer.
@@ -9892,13 +9893,27 @@ though each of them has a negative central weight.
   <td> <code>0</code> </td>
   <td> <code>0</code> </td>
   <td> <code>1</code> </td>
-  <td>If <code>advance=1</code>, recalculation of the weights occurs
+  <td>The <a href="#Generic_Device_Parameters">generic parameter</a>.
+    Only with <code>w0..w1</code>: then if <code>advance=1</code>, correction of the weights occurs
     before the very first step (<code>t=0</code>), i.e. at parse time, right
     after the creation of this device instance. This, of course, will work <strong>only
-  if</strong> the non-modified connectiviti weights have already been
+  if</strong> the non-modified connectivity weights have already been
   set, i.e. this device is <strong>after</strong> the corresponding
   <code>diff</code> device in the device ring, and the <code>diff</code> device fully
-  defines its weights at the creation time. 
+  defines its weights at the creation time. With <code>target</code>, <code>advance=1</code>
+  is an error, as the corrections are then applied by the target devices
+  whenever they compute their weights.
+</tr>
+
+<tr>
+  <td> <code>string</code> </td>
+  <td> <code>target</code> </td>
+  <td> - </td>
+  <td> - </td>
+  <td> - </td>
+  <td>Comma-separated list of the names of the <code>diff</code>, <code>diffsi</code> or
+  <code>elliptic</code> devices, defined before this one, whose weights this device
+  modifies, e.g. <code>target=dh,dg</code>. Required without <code>w0..w1</code>, not allowed with them.
 </tr>
 
 <tr>
@@ -9912,7 +9927,7 @@ though each of them has a negative central weight.
 </tr>
 
 <tr>
-  <td><code>int</code></td>
+  <td><code>real</code></td>
   <td><code>c0</code></td>
   <td>-</td>
   <td>-</td>
@@ -9922,7 +9937,7 @@ though each of them has a negative central weight.
 </tr>
 
 <tr>
-  <td><code>int</code></td>
+  <td><code>real</code></td>
   <td><code>c1</code></td>
   <td>-</td>
   <td>-</td>
@@ -9939,19 +9954,21 @@ though each of them has a negative central weight.
   <td><code> 0<sup>+</o> </code></td>
   <td>-</td>
   <td>The space step; should be the same as in the corresponding
-    <code>diff</code> device (this is not checked!).
+    <code>diff</code>, <code>diffsi</code> or <code>elliptic</code> device. With <code>target</code>, a warning
+    is given if it is not; with <code>w0..w1</code>, this is not checked.
 </tr>
 
 
 <tr>
-  <td><code>real</code></td>
+  <td><code>real  <a href="#codelink">codelink</a> </code></td>
   <td><code>Sigma</code></td>
   <td>-</td>
   <td><code>0</code></td>
   <td>-</td>
   <td>Conductivity across the boundary (SI: m/s, Beatbox units:
   mm/ms). NB <code>Sigma=0</code> is full disconnect; makes sense and so is
-  allowed. 
+  allowed. With more than one <code>target</code>, must be constant, i.e. not
+  given by <code>=~</code>.
 </tr>
 
 <tr>
@@ -9963,20 +9980,25 @@ though each of them has a negative central weight.
   <td>
     Flag to use the bigger 9-point (vs 5-point) stencil in 2D and
     19-point (vs 7-point) stencil in 3D.
-    Does not have to coincide with this flag in the corresponding
-  <code>diff</code> device. 
-  </d>
+    Must agree with the stencil of the corresponding device: with
+  <code>target</code>, a different stencil size of a target is an error; with
+  <code>w0..w1</code>, <code>w1-w0+1</code> must be the stencil size. Note that an anisotropic
+  <code>diff</code> device always has the 9-point stencil in 2D (and does not accept
+  <code>manypoint=1</code>), so <code>inner_bc</code> needs <code>manypoint=1</code>, the default, for it.
+  </td>
 </tr>
 
 <tr>
   <td> <code>int</code> </td>
   <td> <code>w0</code> </td>
-  <td> - </td>
-  <td> <code>0</code> </td>
+  <td> <code>-1</code> </td>
+  <td> <code>-1</code> </td>
   <td> <code>vmax-1</code> </td>
   <td>
     Lower bound of the layer range containing stencil weights.
     Must be the same as in the corresponding <code>diff</code> device. 
+    If not given (i.e. set to <code>-1</code>), the device modifies the weights of the devices given
+    by <code>target</code>, see above.
   </td>
 </tr>
 
@@ -9990,6 +10012,7 @@ though each of them has a negative central weight.
   <td>
     Upper bound of the layer range containing stencil weights.
     Must be the same as in the corresponding <code>diff</code> device.
+    Required if <code>w0</code> is given, not allowed otherwise.
   </td>
 </tr>
 
@@ -10039,7 +10062,27 @@ though each of them has a negative central weight.
 
 <h3>Typical Syntax</h3>
 
-<p class="quest"> To do. </p>
+<p>Two domains, <code>u[s]=0</code> and <code>u[s]=1</code>, each with its own diffusivity,
+connected only via the inner boundary:</p>
+<pre>
+diff name=d1 where=u[s]   v0=[V] v1=[i] Dl=Dl1 Dt=Dt1 hx=hx ht=ht;
+diff name=d0 where=1-u[s] v0=[V] v1=[i] Dl=Dl0 Dt=Dt0 hx=hx ht=ht;
+inner_bc target=d1,d0 v0=[s] c0=0 c1=1 Sigma=Sigma hx=hx manypoint=1 enforce_positivity=1;
+</pre>
+<p>The same with the implicit step of diffusion, over both domains at once,
+and another inner boundary, given by the indicator layer <code>s2</code>:</p>
+<pre>
+diffsi name=dsi v0=[V] v1=[i] Dl=~ifeq0(u[s],Dl0,Dl1) Dt=~ifeq0(u[s],Dt0,Dt1) d0=[d0] d1=[d1]
+  hx=hx ht=ht tolerance=1e-8 maxiter=100 upper_level=3;
+inner_bc target=dsi v0=[s] c0=0 c1=1 Sigma=Sigma hx=hx manypoint=1 enforce_positivity=1;
+inner_bc target=dsi v0=[s2] c0=0 c1=1 Sigma=Sigma2 hx=hx manypoint=1 enforce_positivity=1;
+</pre>
+<p>The older way, with the weights in layers:</p>
+<pre>
+diff where=u[s] v0=[V] v1=[i] w0=[w0] w1=[w8] Dl=Dl1 Dt=Dt1 hx=hx ht=ht;
+diff where=1-u[s] v0=[V] v1=[i] w0=[w0] w1=[w8] Dl=Dl0 Dt=Dt0 hx=hx ht=ht;
+inner_bc advance=1 when=never v0=[s] c0=0 c1=1 w0=[w0] w1=[w8] Sigma=Sigma hx=hx;
+</pre>
 
 <!-- ========================= -->
 <h2 class="numbered">k_clock</h2>
@@ -10257,7 +10300,7 @@ part of the simulation run.
     <td><code>0</code></td>
     <td><code>1</code></td>
     <td>
-      If 1, then in addition to regular execution as defined by the
+      The <a href="#Generic_Device_Parameters">generic parameter</a>: if 1, then in addition to regular execution as defined by the
     <code>when</code> parameter, this device instance will be executed before the very first step (<code>t=0</code>), i.e. at parse time,
     right after its creation. This can be convenient for implementing initial
     conditions. 
@@ -10604,10 +10647,10 @@ compatibility with legacy scripts.</p>
 parameters, --- although it can (and normally does) use grid data, via
 predefined k-functions <code>u(.,.,.,.)</code> and/or <code>geom(.,.,.,.)</code>
 in its
-<code>pgm</code>  <a href="#codeblock">codeblock</a> .</p>
+<code>pgm</code>  <a href="#codeblock">codeblock</a> . It opens an X11 window and accepts the standard <a href="#x11window">X11 window
+parameters</a>, with defaults
+<code>winx=-1 winy=1 width=512 height=512 wmplace=0</code>. Further parameters are:</p>
 
-
-<h3>Parameters</h3>
 
 <table border="1">
   <tr>
@@ -10637,46 +10680,6 @@ in its
     <td>A formula to compute the real value to be represented in the window's title.</td>
   </tr>
 
-  <tr>
-    <td><code>int</code></td>
-    <td><code>winx</code></td>
-    <td><code>-1</code></td>
-    <td>-</td>
-    <td>-</td>
-    <td>horizontal position of the window from left edge (or right, if negative) of screen, pixels; see <a href="#x11window">X11 window parameters</a></td>
-  </tr>
-  <tr>
-    <td><code>int</code></td>
-    <td><code>winy</code></td>
-    <td><code>1</code></td>
-    <td>-</td>
-    <td>-</td>
-    <td>vertical position of the window from top edge (or bottom, if negative) of screen, pixels; see <a href="#x11window">X11 window parameters</a></td>
-  </tr>
-  <tr>
-    <td><code>int</code></td>
-    <td><code>width</code></td>
-    <td><code>512</code></td>
-    <td><code>1</code></td>
-    <td>-</td>
-    <td>window width, pixels</td>
-  </tr>
-  <tr>
-    <td><code>int</code></td>
-    <td><code>height</code></td>
-    <td><code>512</code></td>
-    <td><code>1</code></td>
-    <td>-</td>
-    <td>window height, pixels</td>
-  </tr>
-  <tr>
-    <td><code>int</code></td>
-    <td><code>wmplace</code></td>
-    <td><code>0</code></td>
-    <td><code>0</code></td>
-    <td><code>1</code></td>
-    <td>if <code>1</code>, the window manager chooses the window position, and <code>winx</code>, <code>winy</code> are ignored; see <a href="#x11window">X11 window parameters</a></td>
-  </tr>
 
   <tr>
     <td><code>int</code></td>    
@@ -11721,7 +11724,9 @@ description of the parameters that follows, and
 
 <h3>Parameters</h3>
 
-<p>This device is  <a href="#rectangular">rectangular</a> . Further parameters are: </p>
+<p>This device is  <a href="#rectangular">rectangular</a> . It opens an X11 window and accepts the standard <a href="#x11window">X11 window
+parameters</a>, with defaults
+<code>winx=-1 winy=1 width=512 height=512 wmplace=0</code>. Further parameters are: </p>
 
 <table border="1">
 <thead>
@@ -11940,46 +11945,6 @@ printing a floating-point value, e.g. "%.0f" which can be used to enumerate the
 by <code>filter</code> to produce the actuall shell command. </td>
 </tr>
 
-<tr>
-<td><code>int</code></td>
-<td><code>winx</code></td>
-<td><code>-1</code></td>
-<td>-</td>
-<td>-</td>
-<td>horizontal position of the window from left edge (or right, if negative) of screen, pixels; see <a href="#x11window">X11 window parameters</a></td>
-</tr>
-<tr>
-<td><code>int</code></td>
-<td><code>winy</code></td>
-<td><code>1</code></td>
-<td>-</td>
-<td>-</td>
-<td>vertical position of the window from top edge (or bottom, if negative) of screen, pixels; see <a href="#x11window">X11 window parameters</a></td>
-</tr>
-<tr>
-<td><code>int</code></td>
-<td><code>width</code></td>
-<td><code>512</code></td>
-<td><code>1</code></td>
-<td>-</td>
-<td>window width, pixels</td>
-</tr>
-<tr>
-<td><code>int</code></td>
-<td><code>height</code></td>
-<td><code>512</code></td>
-<td><code>1</code></td>
-<td>-</td>
-<td>window height, pixels</td>
-</tr>
-<tr>
-<td><code>int</code></td>
-<td><code>wmplace</code></td>
-<td><code>0</code></td>
-<td><code>0</code></td>
-<td><code>1</code></td>
-<td>if <code>1</code>, the window manager chooses the window position, and <code>winx</code>, <code>winy</code> are ignored; see <a href="#x11window">X11 window parameters</a></td>
-</tr>
 
 <tr>
 <td><code>int</code></td>
@@ -13665,7 +13630,7 @@ This device is  <a href="#spaceless">spaceless</a> .
   <td> <code>0</code> </td>
   <td> <code>1</code> </td>
   <td>
-    If <code>1</code>, then in addition to regular execution as defined by the
+    The <a href="#Generic_Device_Parameters">generic parameter</a>: if <code>1</code>, then in addition to regular execution as defined by the
     <code>when</code> parameter, this device instance will be executed before the very first step (<code>t=0</code>), i.e. at parse time,
     right after its creation.
   </td>
