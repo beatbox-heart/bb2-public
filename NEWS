@@ -1,3 +1,20 @@
+Version 2.2 (2026/12/12)
+
+- Device 'diff':
+-- new flags 'conservative', 'harmonic';
+-- new parameter 'isolated' (border of a partial device space: no-flux or connected to the tissue beyond); fixed MPI deadlock when the device covers only part of the medium
+-- anisotropy with constant Dl, Dt no longer needs layers d0..d1 in MPI; these are now required only for space-dependent diffusivity
+-- memory leaks fixed (reweighting, relisting)
+-- time-step stability warning now based on the actual stencil weights (limit was too lenient in 2D/3D)
+- Device 'k_draw': new parameter 'linewidth'
+- New devices 'inner_bc', 'globalfunc', 'localfunc', 'pgmin', 'pgmout', 'flip' (documented)
+- New devices 'd_dx', 'd_dy', (to be documented)
+- New devices for "layer arithmetics":  'l_abs','l_add','l_axpy','l_copy','l_max','l_min','l_move','l_mult','l_prod','l_scal','l_sum','l_swap' (to be documented)
+- Ionic paci20 now has Cao a parameter and so Xr1 gates not tabulated; NB: order of dyn variables changed (250702)
+- Fixed semantics of r,g,b<0  in imgout, ppmout: now it means 0 rather than MAXCHAR output bytes
+- X11 window devices 'ezpaint', 'ezview', 'k_paintgl', 'mpipaint': uniform window parameters 'winx', 'winy', 'width', 'height' (see "X11 window parameters" in the manual); new parameter 'wmplace' (=1: window position is chosen by the window manager, winx/winy ignored)
+-- 'ezview': winx, winy, width, height can no longer be linked to k-variables/k-expressions
+
 Version 2.1 (2025/06/27)
 
 - New ionic models 'ppcpash18'='paci18', 'kernik19', 'paci20'.
@@ -5,7 +22,6 @@ Version 2.1 (2025/06/27)
 - New device 'mpipaint': ezpaint in MPI mode
 - New devices 'adi1d', 'adi2d'
 - Documentation updated (to be continued)
- 
 
 Version 2.0 (2025/02/13)
 
