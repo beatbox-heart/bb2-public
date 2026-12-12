@@ -33,6 +33,9 @@ EXTRA_DIST    = README \
                 $(SVNVER) \
 		mydebug.sh \
 		myrebuild.sh \
+		LICENSE \
+		README.md \
+		DOWNLOAD \
                 $(docs) \
                 $(dist_examples) 
 
@@ -147,6 +150,11 @@ dist_scripts_parallel    = \
                 $(paralldir)/box3D/bigbox_fhn.bbs \
                 $(paralldir)/box3D/bigbox_lrd.bbs \
                 $(paralldir)/box3D/lrd.par \
+                $(paralldir)/box3D/bigbox_scaling_crn.bbs \
+                $(paralldir)/box3D/bigboxFibers_scaling_crn.bbs \
+                $(paralldir)/box3D/bigboxFibers_scaling_crn_bare.bbs \
+                $(paralldir)/box3D/br.par \
+                $(paralldir)/box3D/fhn.par \
                 $(paralldir)/phasedbn_parallel/pd_crn1.rec \
                 $(paralldir)/phasedbn_parallel/pd_crn2.bbs \
                 $(paralldir)/Barkley/bkl1.rec \
@@ -195,19 +203,25 @@ dist_scripts_seq    = \
                 $(seqdir)/FentonKarma_model/fk0_atrial.bbs \
                 $(seqdir)/FentonKarma_model/fk0_san.bbs \
                 $(seqdir)/FentonKarma_model/fk2_san.bbs \
+                $(seqdir)/FitzHughNagumo_model/ffr.bbg \
+                $(seqdir)/FitzHughNagumo_model/ffr_slice.bbg \
                 $(seqdir)/FitzHughNagumo_model/fhn.par \
                 $(seqdir)/FitzHughNagumo_model/fhn0.bbs \
+                $(seqdir)/FitzHughNagumo_model/fhn0.sh \
                 $(seqdir)/FitzHughNagumo_model/fhn0_ap.bbs \
                 $(seqdir)/FitzHughNagumo_model/fhn1.bbs \
                 $(seqdir)/FitzHughNagumo_model/fhn1_load.bbs \
                 $(seqdir)/FitzHughNagumo_model/fhn2.bbs \
                 $(seqdir)/FitzHughNagumo_model/fhn3.bbs \
+                $(seqdir)/FitzHughNagumo_model/fhn3_NegativeTension.bbs \
+                $(seqdir)/FitzHughNagumo_model/fhn3_PositiveTension.bbs \
                 $(seqdir)/FitzHughNagumo_model/fhn_crossFieldStim_ffr_slice.bbs \
                 $(seqdir)/FitzHughNagumo_model/fhn_ffr.bbs \
                 $(seqdir)/FitzHughNagumo_model/fhn_spiral_ffr_slice.bbs \
                 $(seqdir)/FitzHughNagumo_model/fhn_spiral_ffr_slice_aniso.bbs \
                 $(seqdir)/FitzHughNagumo_model/RunTest.sh \
 		$(seqdir)/FitzHughNagumo_model/singz.bbs \
+                $(seqdir)/FitzHughNagumo_model/view.pl \
                 $(seqdir)/LRD_model/RunTest.sh \
                 $(seqdir)/LRD_model/lrd.par \
                 $(seqdir)/LRD_model/lrd0_ap.bbs \

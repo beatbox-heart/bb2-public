@@ -9,7 +9,11 @@
  * bb2s name_of_bbs_script.bbs <input to bbs script> -verbose -profile 
  * 
  * This program simulates CRN 3D box 
- * geometry. The geometry is the bigCubeFibers.bbg geometry. 
+ * geometry. The geometry is the bigCubeFibers.bbg geometry.
+ * NB: bigCubeFibers.bbg is not included in the distribution tarball because of
+ * its size; get bigCubeFibers.bbg.gz (68 MB) from the GitHub repository
+ * https://github.com/beatbox-heart/bb2-public (data/scripts/parallel/box3D)
+ * and gunzip it here.
  *        
  * ********************************************************
  * A script for Mario to conduct the profiling.
