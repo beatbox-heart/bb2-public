@@ -699,6 +699,11 @@ int acceptre (
  * RHS only. 
  * Accepts a 'dependent parameter' which may take reference to a layer
  * instead of a specific value. 
+ * Allowed forms:
+ *   par=expr	value of the k-expression, calculated at create time;
+ *   par=@expr	reference to the grid layer given by the integer k-expression;
+ *   par=*expr	default value (which must exist) times the whole k-expression,
+ *		so par=*1+x means deflt*(1+x).
  */
 int acceptp(
   const char *name,
@@ -721,6 +726,28 @@ int acceptp(
   } else if (!token(&p,p)) {
     MESSAGE("ERROR parsing %s%s\n",name,p);
     return(0);
+  } else if (*p==TIMES) {
+    real factor;
+    if (deflt==RNONE) {
+      MESSAGE("ERROR: %s%s requires a default value, but this parameter has none\n",name,p);
+      return(0);
+    } else if (p[1]=='\0') {
+      MESSAGE("ERROR: no factor given after %s%c\n",name,TIMES);
+      return(0);
+    } else if (!calc(&factor,t_real,p+1)) {
+      MESSAGE("ERROR reading %s%s\n",name,p);
+      return(0);
+    }
+    *var=deflt*factor;
+    if (minv!=RNONE && *var<minv) {
+      MESSAGE("ERROR value %s%s=" REALF " < allowed min=" REALF "\n",name,p,*var,minv);
+      return(0);
+    } else if (maxv!=RNONE && *var>maxv) {
+      MESSAGE("ERROR value %s%s=" REALF " > allowed max=" REALF "\n",name,p,*var,maxv);
+      return(0);
+    }
+    MESSAGE("\x01""\n\t%s" REALF "%c",name,*var,SEPARATORS[0]);
+    return(1);
   } else if NOT(strchr(p,AT)) {
     MESSAGE("\x01""\n\t");
     return(acceptr(name,var,deflt,minv,maxv,w));

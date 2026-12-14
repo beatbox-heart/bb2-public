@@ -600,6 +600,9 @@ EXTERN real macheps;
 /*! Linking a parameter to a layer of the grid */
 #define AT '@'
 
+/*! Multiplying the default value of a parameter by a factor */
+#define TIMES '*'
+
 /*! Tying an intermediate expression to a layer of the grid */
 #define TIE ':'
 

@@ -1904,6 +1904,60 @@ device-specific. In other words, the only way to find out how it will
 be interpreted is to look into the description of the particular device.
 </p>
 
+<h3 class="numbered">Parameters of kinetic models</h3>
+
+<p class="novel">
+The parameters of the kinetic models, i.e. of the <code>rhs</code> modules
+(used e.g. by <code>euler</code> and <code>rk4</code>) and of the ionic modules
+(used by <code>rushlarsen</code>), are given within the
+<code>par={...}</code>  <a href="#codeblock">codeblock</a> . Such a parameter can typically be
+assigned in any of the following ways:
+</p>
+
+<ul>
+  <li class="novel"> <code>&lt;name&gt;=&lt;expression&gt;</code>: the value of
+  the k-expression, calculated once, at the parse time. </li>
+
+  <li class="novel"> <code>&lt;name&gt;=@&lt;layer&gt;</code>: the layer
+  substitution. The value is taken, at each step and at each point,
+  from the given layer of the grid at that point. Here
+  <code>&lt;layer&gt;</code> is an integer k-expression, calculated at the
+  parse time. </li>
+
+  <li class="novel"> <code>&lt;name&gt;=*&lt;factor&gt;</code>: the default value
+  of the parameter, multiplied by the given factor. Here
+  <code>&lt;factor&gt;</code> is a real k-expression, calculated at the parse
+  time. </li>
+
+  <li class="novel"> If the parameter is not mentioned at all, it takes
+  its default value. </li>
+</ul>
+
+<p class="novel">
+The <code>=*</code> form is convenient, say, for describing a partial block of an
+ionic current, without having to look up the standard value of its
+conductance. For instance, 
+</p>
+<pre>
+def real block 0.3;
+rushlarsen v0=[V] v1=[f] ht=ht ionic=br77 order=totg par={gna=*(1-block) gs=*0.5};
+</pre>
+<p class="novel">
+runs the <code>br77</code> model with <code>gna</code> at 70% and <code>gs</code> at 50% of their
+default values. 
+</p>
+
+<p class="novel">
+Everything after the <code>*</code> is the factor, so <code>gna=*1+x</code> means the
+default value times <code>(1+x)</code>. As with any other expression here, there
+should be no blanks in it. If the parameter has no default value, the
+<code>=*</code> form is an error. If the parameter has minimal and/or maximal
+allowed values, these apply to the result of the multiplication, rather
+than to the factor. The <code>=*</code> form is available only for the model
+parameters as described here, but not for parameters of devices, such
+as <code>ht</code> in the above example. 
+</p>
+
 <h3 class="numbered">Generic Device Parameters</h3>
 
 <p>
@@ -7541,6 +7595,9 @@ follow the format <code>{&lt;parameter&gt;=&lt;value&gt;}</code> (within curly b
 as shown). When multiple parameters are assigned, their definition
 must be all given within the same curly brackets and each assignment
 must be separated by a blank space (such as space, or newline).
+<novel>See <a href="#Parameters_of_kinetic_models">above</a> for the possible forms of
+the assignments, including layer substitution and scaling of the
+default value.</novel>
 </p>
 
 <h3>Typical Syntax</h3>
@@ -13209,6 +13266,9 @@ follow the format <code>{&lt;parameter&gt;=&lt;value&gt;}</code> (within curly b
 as shown). When multiple parameters are assigned, their definition
 must be all given within the same curly brackets and each assignment
 must be separated by a blank space (such as space, or newline).
+<novel>See <a href="#Parameters_of_kinetic_models">above</a> for the possible forms of
+the assignments, including layer substitution and scaling of the
+default value.</novel>
 </p>
 
 <h3>Typical Syntax</h3>
@@ -13407,6 +13467,9 @@ is done through a block of code in a form <code>&lt;parameter&gt;=&lt;value&gt;<
 particular ionic module (specified in <code>ionic</code>). If more than one
 "parameter" is specified all specification must be within the same
 curly brackets and each assignment must be separated by a blank space.
+<novel>See <a href="#Parameters_of_kinetic_models">above</a> for the possible forms of
+the assignments, including layer substitution and scaling of the
+default value.</novel>
 </p>
 
 <p>
